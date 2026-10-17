@@ -2136,18 +2136,14 @@ function App() {
                 </Button>
               </Box>
 
-              <Box className="auth-route-switch">
-                <Typography>
-                  {isAdminLogin ? 'Signing in as a team member?' : 'Administrator?'}
-                </Typography>
-                <Button
-                  component="a"
-                  href={isAdminLogin ? '/login' : '/admin'}
-                  size="small"
-                >
-                  {isAdminLogin ? 'Go to team login' : 'Admin login'}
-                </Button>
-              </Box>
+              {isAdminLogin && (
+                <Box className="auth-route-switch">
+                  <Typography>Signing in as a team member?</Typography>
+                  <Button component="a" href="/login" size="small">
+                    Go to team login
+                  </Button>
+                </Box>
+              )}
               <Box className="secure-note">
                 <LockOutlinedIcon />
                 <Typography>Your information is kept safe and secure.</Typography>
