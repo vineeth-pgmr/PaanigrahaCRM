@@ -1,4 +1,5 @@
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -25,6 +26,20 @@ class CanManageSales(permissions.BasePermission):
         )
 
 
+def filter_sales_for_user(queryset, user):
+    if user.is_staff or user.is_superuser:
+        return queryset
+    try:
+        profile = user.employee_profile
+        if profile.role == EmployeeProfile.Role.TEAM_LEADER:
+            if profile.office_location:
+                return queryset.filter(office_location=profile.office_location)
+            return queryset.none()
+    except EmployeeProfile.DoesNotExist:
+        pass
+    return queryset
+
+
 class SalesAssigneeListView(APIView):
     permission_classes = [CanManageSales]
 
@@ -37,6 +52,14 @@ class SalesAssigneeListView(APIView):
             | Q(user__is_staff=True)
             | Q(user__is_superuser=True)
         )
+        user = request.user
+        if not (user.is_staff or user.is_superuser):
+            try:
+                profile = user.employee_profile
+                if profile.role == EmployeeProfile.Role.TEAM_LEADER and profile.office_location:
+                    employees = employees.filter(office_location=profile.office_location)
+            except EmployeeProfile.DoesNotExist:
+                pass
         return Response(list(employees.order_by('full_name').values(
             'id',
             'employee_id',
@@ -71,10 +94,75 @@ class SalesPlanDetailView(generics.RetrieveUpdateDestroyAPIView):
 class SalesEntryListCreateView(generics.ListCreateAPIView):
     serializer_class = SalesEntrySerializer
     permission_classes = [CanManageSales]
-    queryset = SalesEntry.objects.select_related('plan', 'cre', 'cre__user')
+
+    def get_queryset(self):
+        qs = SalesEntry.objects.filter(deleted_at__isnull=True)
+        qs = filter_sales_for_user(qs, self.request.user)
+        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if not (user.is_staff or user.is_superuser):
+            try:
+                profile = user.employee_profile
+                if profile.role == EmployeeProfile.Role.TEAM_LEADER and profile.office_location:
+                    serializer.save(office_location=profile.office_location)
+                    return
+            except EmployeeProfile.DoesNotExist:
+                pass
+        serializer.save()
+
+
+class DeletedSalesEntryListView(generics.ListAPIView):
+    serializer_class = SalesEntrySerializer
+    permission_classes = [CanManageSales]
+
+    def get_queryset(self):
+        qs = SalesEntry.objects.filter(deleted_at__isnull=False)
+        qs = filter_sales_for_user(qs, self.request.user)
+        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
 
 
 class SalesEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = SalesEntrySerializer
     permission_classes = [CanManageSales]
-    queryset = SalesEntry.objects.select_related('plan', 'cre', 'cre__user')
+
+    def get_queryset(self):
+        qs = SalesEntry.objects.filter(deleted_at__isnull=True)
+        qs = filter_sales_for_user(qs, self.request.user)
+        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
+
+    def perform_update(self, serializer):
+        user = self.request.user
+        if not (user.is_staff or user.is_superuser):
+            try:
+                profile = user.employee_profile
+                if profile.role == EmployeeProfile.Role.TEAM_LEADER and profile.office_location:
+                    serializer.save(office_location=profile.office_location)
+                    return
+            except EmployeeProfile.DoesNotExist:
+                pass
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        instance.soft_delete()
+
+
+class RestoreSalesEntryView(APIView):
+    permission_classes = [CanManageSales]
+
+    def post(self, request, pk):
+        qs = SalesEntry.objects.filter(deleted_at__isnull=False)
+        qs = filter_sales_for_user(qs, request.user)
+        entry = get_object_or_404(
+            qs.select_related(
+                'plan',
+                'office_location',
+                'cre',
+                'cre__user',
+            ),
+            pk=pk,
+        )
+        entry.deleted_at = None
+        entry.save(update_fields=('deleted_at',))
+        return Response(SalesEntrySerializer(entry).data)

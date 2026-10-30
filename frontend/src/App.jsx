@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Alert,
+  Autocomplete,
   Avatar,
   Box,
   Button,
@@ -32,6 +33,7 @@ import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
@@ -40,24 +42,107 @@ import Groups2OutlinedIcon from '@mui/icons-material/Groups2Outlined'
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined'
 import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined'
+import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined'
 import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined'
 import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
+import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
+import PriceChangeOutlinedIcon from '@mui/icons-material/PriceChangeOutlined'
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
+import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import './App.css'
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api')
+const API_URL = (import.meta.env.VITE_API_URL || '/api')
   .replace(/\/$/, '')
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const TODAY = new Date().toISOString().slice(0, 10)
-const calculatePlanExpiry = (saleDate, durationDays) => {
-  if (!saleDate || !durationDays) return ''
-  const expiry = new Date(`${saleDate}T00:00:00Z`)
-  expiry.setUTCDate(expiry.getUTCDate() + Number(durationDays))
+
+const PAYMENT_METHODS = [
+  { value: 'upi', label: 'UPI' },
+  { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'other', label: 'Other' },
+]
+
+const SALES_COLUMNS_CONFIG = [
+  { key: 'sl_no', label: 'Sl. no.' },
+  { key: 'date', label: 'Date' },
+  { key: 'receipt_number', label: 'Receipt no.' },
+  { key: 'payor_name', label: 'Payor name' },
+  { key: 'client_name', label: 'Client name' },
+  { key: 'mobile_number', label: 'Mobile number' },
+  { key: 'address', label: 'Address' },
+  { key: 'office_location', label: 'Office location' },
+  { key: 'plan', label: 'Plan' },
+  { key: 'payment_method', label: 'Payment method' },
+  { key: 'plan_expiry', label: 'Plan expiry' },
+  { key: 'amount', label: 'Amount' },
+  { key: 'received', label: 'Received' },
+  { key: 'refunded', label: 'Refunded' },
+  { key: 'cre', label: 'CRE' },
+  { key: 'payment_status', label: 'Payment status' },
+  { key: 'actions', label: 'Actions' },
+]
+
+const DEFAULT_SALES_VISIBLE_COLUMNS = {
+  sl_no: true,
+  date: true,
+  receipt_number: true,
+  payor_name: true,
+  client_name: true,
+  mobile_number: true,
+  address: true,
+  office_location: true,
+  plan: true,
+  payment_method: true,
+  plan_expiry: true,
+  amount: true,
+  received: true,
+  refunded: true,
+  cre: true,
+  payment_status: true,
+  actions: true,
+}
+
+const formatSalesDate = (isoDate) => {
+  if (!isoDate) return ''
+  const [year, month, day] = isoDate.split('-')
+  return `${day}-${month}-${year}`
+}
+const formatSalesMonth = (yearMonth) => {
+  const [year, month] = yearMonth.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+const parseSalesDate = (displayDate) => {
+  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(displayDate)
+  if (!match) return ''
+  const [, day, month, year] = match
+  const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)))
+  if (
+    parsed.getUTCFullYear() !== Number(year)
+    || parsed.getUTCMonth() !== Number(month) - 1
+    || parsed.getUTCDate() !== Number(day)
+  ) return ''
+  return `${year}-${month}-${day}`
+}
+const calculatePlanExpiry = (saleDate, durationMonths) => {
+  if (!saleDate || !durationMonths) return ''
+  const [year, month, day] = saleDate.split('-').map(Number)
+  const targetMonth = month - 1 + Number(durationMonths)
+  const targetYear = year + Math.floor(targetMonth / 12)
+  const monthIndex = targetMonth % 12
+  const lastDay = new Date(Date.UTC(targetYear, monthIndex + 1, 0)).getUTCDate()
+  const expiry = new Date(Date.UTC(targetYear, monthIndex, Math.min(day, lastDay)))
   return expiry.toISOString().slice(0, 10)
 }
 const ROLE_LABELS = {
@@ -122,6 +207,24 @@ function getErrorMessage(payload) {
     return value == null ? '' : String(value)
   }
   return format(payload) || 'Something went wrong. Please try again.'
+}
+
+async function parseJsonResponse(response) {
+  const text = await response.text()
+  if (!text) {
+    if (!response.ok) {
+      throw new Error(`Server returned error ${response.status} with empty response. Please verify the backend server is running.`)
+    }
+    return {}
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Server returned error ${response.status}. Please check the backend console.`)
+    }
+    throw new Error('Invalid JSON response from server.')
+  }
 }
 
 function getStoredEmployee() {
@@ -192,6 +295,7 @@ function App() {
   const [employees, setEmployees] = useState([])
   const [inventoryItems, setInventoryItems] = useState([])
   const [salesEntries, setSalesEntries] = useState([])
+  const [deletedSalesEntries, setDeletedSalesEntries] = useState([])
   const [salesEmployees, setSalesEmployees] = useState([])
   const [salesPlans, setSalesPlans] = useState([])
   const [salesLoading, setSalesLoading] = useState(true)
@@ -199,8 +303,34 @@ function App() {
   const [salesPlanDialogOpen, setSalesPlanDialogOpen] = useState(false)
   const [salesPlanBeingEdited, setSalesPlanBeingEdited] = useState(null)
   const [salesPlanBeingDeleted, setSalesPlanBeingDeleted] = useState(null)
-  const [salesSaleDate, setSalesSaleDate] = useState(TODAY)
+  const [salesEntryBeingEdited, setSalesEntryBeingEdited] = useState(null)
+  const [salesEntryBeingDeleted, setSalesEntryBeingDeleted] = useState(null)
+  const [salesSaleDate, setSalesSaleDate] = useState(formatSalesDate(TODAY))
   const [salesSelectedPlanId, setSalesSelectedPlanId] = useState('')
+  const [salesPaymentStatus, setSalesPaymentStatus] = useState('paid')
+  const [salesPaymentMethod, setSalesPaymentMethod] = useState('UPI')
+  const [salesPaymentMethodFilter, setSalesPaymentMethodFilter] = useState('')
+  const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false)
+  const [newPaymentMethodName, setNewPaymentMethodName] = useState('')
+  const [editingPaymentMethodId, setEditingPaymentMethodId] = useState(null)
+  const [editingPaymentMethodName, setEditingPaymentMethodName] = useState('')
+  const [salesAddress, setSalesAddress] = useState('')
+  const [salesAmountReceived, setSalesAmountReceived] = useState('')
+  const [salesRefundAmount, setSalesRefundAmount] = useState('')
+  const [salesVisibleColumns, setSalesVisibleColumns] = useState(() => {
+    try {
+      const saved = localStorage.getItem('sales_visible_columns_v1')
+      return saved ? { ...DEFAULT_SALES_VISIBLE_COLUMNS, ...JSON.parse(saved) } : DEFAULT_SALES_VISIBLE_COLUMNS
+    } catch {
+      return DEFAULT_SALES_VISIBLE_COLUMNS
+    }
+  })
+  const [columnSettingsAnchorEl, setColumnSettingsAnchorEl] = useState(null)
+  const [salesMonthFilter, setSalesMonthFilter] = useState(TODAY.slice(0, 7))
+  const [salesPaymentStatusFilter, setSalesPaymentStatusFilter] = useState('')
+  const [salesPlanFilter, setSalesPlanFilter] = useState('')
+  const [salesOfficeLocationFilter, setSalesOfficeLocationFilter] = useState('')
+  const [salesSearchQuery, setSalesSearchQuery] = useState('')
   const [inventoryLoading, setInventoryLoading] = useState(true)
   const [inventoryCreateOpen, setInventoryCreateOpen] = useState(false)
   const [inventoryItemBeingEdited, setInventoryItemBeingEdited] = useState(null)
@@ -224,7 +354,22 @@ function App() {
     office_locations: [],
     departments: [],
     item_types: [],
+    payment_methods: [],
   })
+  const MANAGE_PAYMENT_METHODS_OPTION = '__manage_payment_methods__'
+  const salesPaymentMethods = organizationOptions.payment_methods || []
+  const salesPaymentMethodFilterOptions = [
+    'All payment methods',
+    ...Array.from(
+      new Set([
+        ...salesPaymentMethods.map((pm) => pm.name),
+        ...salesEntries.map((e) => e.payment_method).filter(Boolean),
+        ...salesEntries.map((e) => e.payment_method_display).filter(Boolean),
+      ]),
+    )
+      .filter((name) => name !== 'All payment methods')
+      .sort((a, b) => a.localeCompare(b)),
+  ]
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [activeWorkspaceSection, setActiveWorkspaceSection] = useState('dashboard')
   const [employeeBeingEdited, setEmployeeBeingEdited] = useState(null)
@@ -432,8 +577,12 @@ function App() {
       office_locations: [],
       departments: [],
       item_types: [],
+      payment_methods: [],
     })
+    setSalesPaymentMethodFilter('')
+    setPaymentMethodDialogOpen(false)
     setSalesEntries([])
+    setDeletedSalesEntries([])
     setSalesEmployees([])
     setSalesPlans([])
     setSalesLoading(false)
@@ -441,7 +590,7 @@ function App() {
     setSalesPlanDialogOpen(false)
     setSalesPlanBeingEdited(null)
     setSalesPlanBeingDeleted(null)
-    setSalesSaleDate(TODAY)
+    setSalesSaleDate(formatSalesDate(TODAY))
     setSalesSelectedPlanId('')
   }
 
@@ -502,18 +651,22 @@ function App() {
     let cancelled = false
     Promise.all([
       apiFetch(`${API_URL}/sales/`),
+      apiFetch(`${API_URL}/sales/deleted/`),
       apiFetch(`${API_URL}/sales-assignees/`),
       apiFetch(`${API_URL}/sales-plans/`),
     ])
-      .then(async ([salesResponse, employeesResponse, plansResponse]) => {
+      .then(async ([salesResponse, deletedResponse, employeesResponse, plansResponse]) => {
         const salesData = await salesResponse.json()
+        const deletedData = await deletedResponse.json()
         const employeesData = await employeesResponse.json()
         const plansData = await plansResponse.json()
         if (!salesResponse.ok) throw new Error(getErrorMessage(salesData))
+        if (!deletedResponse.ok) throw new Error(getErrorMessage(deletedData))
         if (!employeesResponse.ok) throw new Error(getErrorMessage(employeesData))
         if (!plansResponse.ok) throw new Error(getErrorMessage(plansData))
         if (!cancelled) {
           setSalesEntries(salesData)
+          setDeletedSalesEntries(deletedData)
           setSalesEmployees(employeesData)
           setSalesPlans(plansData)
         }
@@ -639,7 +792,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(formData)),
       })
-      const data = await response.json()
+      const data = await parseJsonResponse(response)
       if (!response.ok) throw new Error(getErrorMessage(data))
       saveToken(data.access, data.refresh, formData.get('username'))
       showNotice(isAdminLogin ? 'Administrator signed in.' : 'You are signed in.')
@@ -908,7 +1061,7 @@ function App() {
       document.getElementById(
         section === 'inventory'
           ? 'inventory-management'
-          : section === 'sales'
+          : ['sales', 'partial-payments', 'refunds', 'sales-deleted'].includes(section)
             ? 'sales-management'
             : section === 'login-history'
               ? 'login-history'
@@ -1039,23 +1192,232 @@ function App() {
     event.preventDefault()
     const form = event.currentTarget
     const entry = Object.fromEntries(new FormData(form))
+    if (isTeamLeader && teamLeaderOfficeId) {
+      entry.office_location_id = teamLeaderOfficeId
+    }
+    const saleDate = parseSalesDate(entry.date)
+    if (!saleDate) {
+      showNotice('Enter the sale date in DD-MM-YYYY format using a valid date.', 'error')
+      return
+    }
+    entry.date = saleDate
+    const editingEntry = salesEntryBeingEdited
+    if (editingEntry && String(entry.plan_id) === String(editingEntry.plan_id)) {
+      delete entry.plan_id
+    }
+    const endpoint = editingEntry
+      ? `${API_URL}/sales/${editingEntry.id}/`
+      : `${API_URL}/sales/`
     setLoading(true)
     try {
-      const response = await apiFetch(`${API_URL}/sales/`, {
-        method: 'POST',
+      const response = await apiFetch(endpoint, {
+        method: editingEntry ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(entry),
       })
-      const data = await response.json()
+      const data = await parseJsonResponse(response)
       if (!response.ok) throw new Error(getErrorMessage(data))
-      setSalesEntries((current) => [data, ...current])
+      setSalesEntries((current) => editingEntry
+        ? current.map((salesEntry) => salesEntry.id === data.id ? data : salesEntry)
+        : [data, ...current])
       setSalesCreateOpen(false)
+      setSalesEntryBeingEdited(null)
+      setSalesPaymentStatus('paid')
+      setSalesPaymentMethod('upi')
+      setSalesAddress('')
+      setSalesAmountReceived('')
+      setSalesRefundAmount('')
       form.reset()
-      showNotice(`Sales entry ${data.sl_no} saved.`)
+      showNotice(editingEntry
+        ? `Sales entry ${data.sl_no} updated.`
+        : `Sales entry ${data.sl_no} saved.`)
+      if (data.payment_status === 'refund') navigateWorkspace('refunds')
     } catch (error) {
       showNotice(error.message || 'Unable to save this sales entry.', 'error')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const openEditSalesEntry = (entry) => {
+    setSalesEntryBeingEdited(entry)
+    setSalesSaleDate(formatSalesDate(entry.date))
+    setSalesSelectedPlanId(String(entry.plan_id))
+    setSalesPaymentStatus(entry.payment_status)
+    setSalesPaymentMethod(entry.payment_method || 'upi')
+    setSalesAddress(entry.address || '')
+    setSalesAmountReceived(String(entry.amount_received ?? ''))
+    setSalesRefundAmount(String(entry.refund_amount ?? '0'))
+    setSalesCreateOpen(true)
+  }
+
+  const handleDeleteSalesEntry = async () => {
+    if (!salesEntryBeingDeleted) return
+    setLoading(true)
+    try {
+      const response = await apiFetch(
+        `${API_URL}/sales/${salesEntryBeingDeleted.id}/`,
+        { method: 'DELETE' },
+      )
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(getErrorMessage(data))
+      }
+      setSalesEntries((current) => current.filter(
+        (entry) => entry.id !== salesEntryBeingDeleted.id,
+      ))
+      setDeletedSalesEntries((current) => [{
+        ...salesEntryBeingDeleted,
+        deleted_at: new Date().toISOString(),
+      }, ...current])
+      showNotice(`Sales entry ${salesEntryBeingDeleted.sl_no} deleted.`)
+      setSalesEntryBeingDeleted(null)
+    } catch (error) {
+      showNotice(error.message || 'Unable to delete this sales entry.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRestoreSalesEntry = async (entry) => {
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/sales/${entry.id}/restore/`, {
+        method: 'POST',
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      setDeletedSalesEntries((current) => current.filter(
+        (deletedEntry) => deletedEntry.id !== entry.id,
+      ))
+      setSalesEntries((current) => [data, ...current])
+      showNotice(`Sales entry ${data.sl_no} restored.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to restore this sales entry.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const downloadSalesPdf = async () => {
+    try {
+      const { jsPDF } = await import('jspdf')
+      const pdf = new jsPDF({ orientation: 'landscape' })
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const left = 14
+      const right = pageWidth - 14
+      const title = activeWorkspaceSection === 'refunds'
+        ? 'Refunds'
+        : activeWorkspaceSection === 'partial-payments'
+          ? 'Partial Payments'
+          : activeWorkspaceSection === 'sales-deleted'
+            ? 'Deleted Sales Entries'
+            : 'Sales Entries'
+
+      pdf.setFontSize(18)
+      pdf.text(title, left, 16)
+      pdf.setFontSize(10)
+      pdf.text(
+        `Month: ${salesMonthFilter ? formatSalesMonth(salesMonthFilter) : 'All months'}`,
+        left,
+        23,
+      )
+      const officeFilter = organizationOptions.office_locations.find(
+        (location) => String(location.id) === salesOfficeLocationFilter,
+      )
+      if (officeFilter) pdf.text(`Office: ${officeFilter.name}`, left, 29)
+      if (salesPlanFilter) {
+        const selectedPlan = salesPlans.find((plan) => String(plan.id) === salesPlanFilter)
+        pdf.text(`Plan: ${selectedPlan?.name || ''}`, left, officeFilter ? 35 : 29)
+      }
+
+      const headers = [
+        'Sl. No.', 'Date', 'Receipt No.', 'Payor', 'Client', 'Mobile',
+        'Office', 'Plan', 'Expiry', 'Amount', 'Received', 'Refunded', 'CRE', 'Status',
+      ]
+      const columnWidths = [13, 19, 22, 22, 22, 20, 22, 23, 19, 20, 20, 20, 31, 18]
+      const widthsTotal = columnWidths.reduce((sum, width) => sum + width, 0)
+      const scale = Math.min(1, (right - left) / widthsTotal)
+      const widths = columnWidths.map((width) => width * scale)
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      let y = 31
+      if (salesOfficeLocationFilter) y += 6
+      if (salesPlanFilter) y += 6
+      if (salesPaymentMethodFilter) {
+        pdf.text(`Payment method: ${salesPaymentMethodFilter}`, left, y)
+        y += 6
+      }
+
+      const drawRow = (values, header = false) => {
+        const lines = values.map((value, index) => (
+          pdf.splitTextToSize(String(value || '-'), widths[index] - 2)
+        ))
+        const rowHeight = Math.max(8, ...lines.map((cellLines) => cellLines.length * 4 + 2))
+        if (y + rowHeight > pageHeight - 14) {
+          pdf.addPage()
+          y = 15
+        }
+        let x = left
+        pdf.setFont('helvetica', header ? 'bold' : 'normal')
+        lines.forEach((cellLines, index) => {
+          pdf.rect(x, y - 5, widths[index], rowHeight)
+          pdf.text(cellLines, x + 1, y)
+          x += widths[index]
+        })
+        y += rowHeight
+      }
+
+      drawRow(headers, true)
+      displayedSalesEntries.forEach((entry) => drawRow([
+        entry.sl_no,
+        formatSalesDate(entry.date),
+        entry.receipt_number,
+        entry.payor_name,
+        entry.client_name,
+        entry.mobile_number,
+        entry.office_location,
+        entry.plan_name,
+        formatSalesDate(entry.plan_expiry_date),
+        `INR ${Number(entry.amount).toFixed(2)}`,
+        `INR ${Number(entry.amount_received || 0).toFixed(2)}`,
+        `INR ${Number(entry.refund_amount || 0).toFixed(2)}`,
+        `${entry.cre_name} / ${entry.cre_employee_id}`,
+        entry.payment_status,
+      ]))
+      const totals = displayedSalesEntries.reduce((summary, entry) => ({
+        amount: summary.amount + Number(entry.amount || 0),
+        received: summary.received + Number(entry.amount_received || 0),
+        refunded: summary.refunded + Number(entry.refund_amount || 0),
+      }), { amount: 0, received: 0, refunded: 0 })
+      drawRow([
+        'TOTAL', '', '', '', '', '', '', '', '',
+        `INR ${totals.amount.toFixed(2)}`,
+        `INR ${totals.received.toFixed(2)}`,
+        `INR ${totals.refunded.toFixed(2)}`,
+        '', '',
+      ], true)
+      const netTotal = activeWorkspaceSection === 'refunds'
+        ? -totals.refunded
+        : totals.received - totals.refunded
+      const summaryLines = pdf.splitTextToSize(
+        `Total amount: INR ${totals.amount.toFixed(2)} | Total received: INR ${totals.received.toFixed(2)} | Total refunded: INR ${totals.refunded.toFixed(2)} | Net total: INR ${netTotal.toFixed(2)}`,
+        right - left,
+      )
+      if (y + summaryLines.length * 5 > pageHeight - 10) {
+        pdf.addPage()
+        y = 15
+      }
+      pdf.setFont('helvetica', 'bold')
+      pdf.text(summaryLines, left, y + 5)
+      const filterSuffix = [
+        salesMonthFilter || 'all-months',
+        salesPaymentMethodFilter ? salesPaymentMethodFilter.toLowerCase().replaceAll(' ', '-') : '',
+      ].filter(Boolean).join('-')
+      pdf.save(
+        `${title.toLowerCase().replaceAll(' ', '-')}-${filterSuffix}.pdf`,
+      )
+    } catch (error) {
+      showNotice(error.message || 'Unable to create the sales PDF.', 'error')
     }
   }
 
@@ -1074,7 +1436,7 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(planData),
       })
-      const data = await response.json()
+      const data = await parseJsonResponse(response)
       if (!response.ok) throw new Error(getErrorMessage(data))
       setSalesPlans((current) => editing
         ? current.map((plan) => (plan.id === data.id ? data : plan))
@@ -1097,7 +1459,7 @@ function App() {
         method: 'DELETE',
       })
       if (!response.ok) {
-        const data = await response.json()
+        const data = await parseJsonResponse(response)
         throw new Error(getErrorMessage(data))
       }
       setSalesPlans((current) => current.filter((item) => item.id !== plan.id))
@@ -1111,6 +1473,103 @@ function App() {
       showNotice(`${plan.name} plan removed.`)
     } catch (error) {
       showNotice(error.message || 'Unable to remove this sales plan.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCreatePaymentMethod = async (event) => {
+    event.preventDefault()
+    const name = newPaymentMethodName.trim()
+    if (!name) return
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/organization-options/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ category: 'payment_method', name }),
+      })
+      const data = await parseJsonResponse(response)
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      await refreshOrganizationOptions()
+      setSalesPaymentMethod(data.name)
+      setNewPaymentMethodName('')
+      showNotice(`Payment method "${data.name}" added.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to add payment method.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDeletePaymentMethod = async (pm) => {
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/organization-options/${pm.id}/`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) {
+        const data = await parseJsonResponse(response)
+        throw new Error(getErrorMessage(data))
+      }
+      await refreshOrganizationOptions()
+      if (salesPaymentMethod === pm.name) {
+        const remaining = (organizationOptions.payment_methods || []).filter((item) => item.id !== pm.id)
+        setSalesPaymentMethod(remaining[0]?.name || '')
+      }
+      if (salesPaymentMethodFilter === pm.name) {
+        setSalesPaymentMethodFilter('')
+      }
+      showNotice(`Payment method "${pm.name}" removed.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to remove this payment method.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleUpdatePaymentMethod = async (pm) => {
+    const name = editingPaymentMethodName.trim()
+    if (!name || name === pm.name) {
+      setEditingPaymentMethodId(null)
+      setEditingPaymentMethodName('')
+      return
+    }
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/organization-options/${pm.id}/`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name }),
+      })
+      const data = await parseJsonResponse(response)
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      await refreshOrganizationOptions()
+      setSalesEntries((current) =>
+        current.map((entry) =>
+          entry.payment_method === pm.name || entry.payment_method_display === pm.name
+            ? { ...entry, payment_method: data.name, payment_method_display: data.name }
+            : entry
+        )
+      )
+      if (salesPaymentMethod === pm.name) {
+        setSalesPaymentMethod(data.name)
+      }
+      if (salesPaymentMethodFilter === pm.name) {
+        setSalesPaymentMethodFilter(data.name)
+      }
+      setEditingPaymentMethodId(null)
+      setEditingPaymentMethodName('')
+      showNotice(`Payment method renamed to "${data.name}".`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to update payment method.', 'error')
     } finally {
       setLoading(false)
     }
@@ -1157,6 +1616,21 @@ function App() {
   const allowedRoles = currentEmployee?.can_create_roles || []
   const canManageAccounts = allowedRoles.length > 0
   const isAdministrator = currentEmployee?.role === 'admin'
+  const isManager = currentEmployee?.role === 'manager'
+  const isTeamLeader = currentEmployee?.role === 'team_leader'
+  const teamLeaderOfficeId = currentEmployee?.office_location_id
+  const teamLeaderOfficeName = currentEmployee?.office_location
+
+  const isEntryInTeamLeaderOffice = (entry) => {
+    if (!isTeamLeader || (!teamLeaderOfficeId && !teamLeaderOfficeName)) return true
+    const entryLocId = String(entry.office_location_id || '')
+    const entryLocName = String(entry.office_location || '').trim().toLowerCase()
+    return (
+      (teamLeaderOfficeId && entryLocId === String(teamLeaderOfficeId))
+      || (teamLeaderOfficeName && entryLocName === teamLeaderOfficeName.trim().toLowerCase())
+    )
+  }
+
   const canManageEmployeeDirectory = Boolean(
     isAdministrator || currentEmployee?.can_manage_employee_directory,
   )
@@ -1169,15 +1643,150 @@ function App() {
   const selectedSalesPlan = salesPlans.find(
     (plan) => String(plan.id) === String(salesSelectedPlanId),
   )
+  const rawSalesSourceEntries = activeWorkspaceSection === 'sales-deleted'
+    ? deletedSalesEntries
+    : salesEntries
+  const salesSourceEntries = rawSalesSourceEntries.filter(isEntryInTeamLeaderOffice)
+  const salesEntriesForSection = salesSourceEntries.filter((entry) => (
+    activeWorkspaceSection === 'refunds'
+      ? entry.payment_status === 'refund'
+      : activeWorkspaceSection === 'partial-payments'
+        ? entry.payment_status === 'partial'
+        : true
+  ))
+  const salesEntriesForStatus = salesEntriesForSection.filter((entry) => (
+    !salesPaymentStatusFilter || entry.payment_status === salesPaymentStatusFilter
+  ))
+  const salesEntriesForPlan = salesEntriesForStatus.filter((entry) => (
+    !salesPlanFilter || String(entry.plan_id) === salesPlanFilter
+  ))
+  const normalizedSalesSearch = salesSearchQuery.trim().toLocaleLowerCase()
+  const salesEntriesForSearch = salesEntriesForPlan.filter((entry) => (
+    !normalizedSalesSearch
+    || [
+      entry.payor_name,
+      entry.client_name,
+      entry.mobile_number,
+      entry.payment_method,
+      entry.address,
+      entry.receipt_number,
+    ].some((value) => String(value || '').toLocaleLowerCase().includes(normalizedSalesSearch))
+  ))
+  const salesEntriesForLocation = salesEntriesForSearch.filter((entry) => (
+    !salesOfficeLocationFilter
+    || String(entry.office_location_id || '') === salesOfficeLocationFilter
+  ))
+  const salesEntriesForMethod = salesEntriesForLocation.filter((entry) => {
+    if (!salesPaymentMethodFilter || salesPaymentMethodFilter === 'All payment methods') {
+      return true
+    }
+    const filterLower = salesPaymentMethodFilter.trim().toLowerCase()
+    if (!filterLower) return true
+    const method = String(entry.payment_method || '').trim().toLowerCase()
+    const display = String(entry.payment_method_display || '').trim().toLowerCase()
+    return method === filterLower || display === filterLower || method.includes(filterLower) || display.includes(filterLower)
+  })
+  const displayedSalesEntries = salesEntriesForMethod.filter((entry) => (
+    !salesMonthFilter || entry.date.slice(0, 7) === salesMonthFilter
+  ))
   const salesPlanExpiryDate = calculatePlanExpiry(
-    salesSaleDate,
-    selectedSalesPlan?.duration_days,
+    parseSalesDate(salesSaleDate),
+    selectedSalesPlan?.duration_months,
   )
+  const salesAmountReceivedValue = salesPaymentStatus === 'paid'
+    ? (
+      salesEntryBeingEdited
+      && String(salesEntryBeingEdited.plan_id) === salesSelectedPlanId
+        ? salesEntryBeingEdited.amount
+        : selectedSalesPlan?.amount || ''
+    )
+    : salesPaymentStatus === 'unpaid'
+      ? '0'
+      : salesAmountReceived
+  const salesToday = new Date(`${TODAY}T00:00:00Z`)
+  const salesWeekStart = new Date(salesToday)
+  salesWeekStart.setUTCDate(salesWeekStart.getUTCDate() - ((salesWeekStart.getUTCDay() + 6) % 7))
+  const salesYearStart = `${TODAY.slice(0, 4)}-01-01`
+  const selectedSalesMonthRange = salesMonthFilter
+    ? (() => {
+      const [year, month] = salesMonthFilter.split('-').map(Number)
+      return {
+        start: `${salesMonthFilter}-01`,
+        end: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10),
+      }
+    })()
+    : null
+  const salesMonthOptions = [...new Set([
+    ...Array.from({ length: 12 }, (_, index) => (
+      `${TODAY.slice(0, 4)}-${String(index + 1).padStart(2, '0')}`
+    )),
+    ...salesEntries.map((entry) => entry.date.slice(0, 7)),
+  ])].sort((left, right) => right.localeCompare(left))
+  const locationSalesNames = (
+    isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+      ? organizationOptions.office_locations.filter((location) => (
+          (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+          || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+        ))
+      : organizationOptions.office_locations
+  ).map((loc) => ({
+    id: loc.id,
+    key: loc.name.trim().toLowerCase(),
+    label: `${loc.name} sales`,
+  }))
+  const salesPeriodCards = [
+    {
+      label: `Daily payments · ${formatSalesMonth(TODAY.slice(0, 7))}`,
+      include: (date) => date === TODAY,
+    },
+    {
+      label: `Weekly payments · ${formatSalesMonth(TODAY.slice(0, 7))}`,
+      include: (date) => date >= salesWeekStart.toISOString().slice(0, 10) && date <= TODAY,
+    },
+    {
+      label: `Monthly payments · ${salesMonthFilter ? formatSalesMonth(salesMonthFilter) : 'All months'}`,
+      include: (date) => (
+        !selectedSalesMonthRange
+        || (date >= selectedSalesMonthRange.start && date <= selectedSalesMonthRange.end)
+      ),
+    },
+    {
+      label: `Yearly payments · ${TODAY.slice(0, 4)}`,
+      include: (date) => date >= salesYearStart && date <= TODAY,
+    },
+  ].map(({ label, include }) => ({
+    label,
+    amount: salesEntriesForSearch.reduce((total, entry) => {
+      if (!include(entry.date)) return total
+      if (activeWorkspaceSection === 'refunds') {
+        return total + Number(entry.refund_amount || 0)
+      }
+      return total + Number(entry.amount_received || 0) - Number(entry.refund_amount || 0)
+    }, 0),
+    locationAmounts: locationSalesNames.map((locationSummary) => {
+      const locationIds = new Set(organizationOptions.office_locations
+        .filter((location) => (
+          location.name.trim().toLocaleLowerCase() === locationSummary.key
+        ))
+        .map((location) => String(location.id)))
+      const amount = salesEntriesForSearch.reduce((total, entry) => {
+        if (
+          !include(entry.date)
+          || !locationIds.has(String(entry.office_location_id || ''))
+        ) return total
+        if (activeWorkspaceSection === 'refunds') {
+          return total + Number(entry.refund_amount || 0)
+        }
+        return total + Number(entry.amount_received || 0) - Number(entry.refund_amount || 0)
+      }, 0)
+      return { label: locationSummary.label, amount }
+    }),
+  }))
   const profileName = currentEmployee?.full_name
     || currentEmployee?.username
     || 'Workspace'
   const profileInitial = profileName.charAt(0).toUpperCase()
-  const CreateFormContainer = isAdministrator ? Dialog : Box
+  const CreateFormContainer = Dialog
   const officeLocationSummaries = organizationOptions.office_locations.map((location) => {
     const locationEmployees = employees.filter(
       (employee) => String(employee.office_location_id || '') === String(location.id),
@@ -1202,11 +1811,19 @@ function App() {
       ).length,
     }
   })
-  const allLocationsEmployeeCount = officeLocationSummaries.reduce(
+  const visibleOfficeLocationSummaries = (
+    isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+      ? officeLocationSummaries.filter((location) => (
+          (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+          || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+        ))
+      : officeLocationSummaries
+  )
+  const allLocationsEmployeeCount = visibleOfficeLocationSummaries.reduce(
     (total, location) => total + location.employeeCount,
     0,
   )
-  const allLocationsSalary = officeLocationSummaries.reduce(
+  const allLocationsSalary = visibleOfficeLocationSummaries.reduce(
     (total, location) => total + location.totalSalary,
     0,
   )
@@ -1446,10 +2063,7 @@ function App() {
               <Button
                 className="sidebar-nav-item"
                 onClick={() => {
-                  document.getElementById('account-creation')?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'center',
-                  })
+                  openCreateEmployeeDialog()
                   if (window.innerWidth <= 720) setSidebarOpen(false)
                 }}
                 startIcon={<PersonAddAlt1OutlinedIcon />}
@@ -1484,6 +2098,34 @@ function App() {
                 >
                   Sales
                   <span className="sidebar-count">{salesEntries.length}</span>
+                </Button>
+                <Button
+                  className={`sidebar-nav-item sidebar-nav-subitem${activeWorkspaceSection === 'partial-payments' ? ' active' : ''}`}
+                  onClick={() => navigateWorkspace('partial-payments')}
+                  startIcon={<ArrowDownwardRoundedIcon />}
+                >
+                  Partial payments
+                  <span className="sidebar-count">
+                    {salesEntries.filter((entry) => entry.payment_status === 'partial').length}
+                  </span>
+                </Button>
+                <Button
+                  className={`sidebar-nav-item sidebar-nav-subitem${activeWorkspaceSection === 'refunds' ? ' active' : ''}`}
+                  onClick={() => navigateWorkspace('refunds')}
+                  startIcon={<RestoreOutlinedIcon />}
+                >
+                  Refunds
+                  <span className="sidebar-count">
+                    {salesEntries.filter((entry) => entry.payment_status === 'refund').length}
+                  </span>
+                </Button>
+                <Button
+                  className={`sidebar-nav-item sidebar-nav-subitem${activeWorkspaceSection === 'sales-deleted' ? ' active' : ''}`}
+                  onClick={() => navigateWorkspace('sales-deleted')}
+                  startIcon={<DeleteOutlineRoundedIcon />}
+                >
+                  Deleted
+                  <span className="sidebar-count">{deletedSalesEntries.length}</span>
                 </Button>
               </>
             )}
@@ -1551,7 +2193,13 @@ function App() {
         >
           {(canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales) && (
             <Box className={`management-layout${canManageEmployeeDirectory ? ' admin-dashboard' : ''}`}>
-              {!['inventory', 'sales'].includes(activeWorkspaceSection) && (
+              {![
+                'inventory',
+                'sales',
+                'partial-payments',
+                'refunds',
+                'sales-deleted',
+              ].includes(activeWorkspaceSection) && (
                 <Box className="management-intro" id="dashboard">
                   <span className="auth-kicker">
                     {currentEmployee?.role === 'admin' ? 'ADMINISTRATION' : 'TEAM MANAGEMENT'}
@@ -1581,33 +2229,34 @@ function App() {
               )}
 
               {canManageAccounts
-                && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
+                && ![
+                  'inventory',
+                  'sales',
+                  'partial-payments',
+                  'refunds',
+                  'sales-deleted',
+                  'login-history',
+                  'employee-activity',
+                ].includes(activeWorkspaceSection) && (
                 <CreateFormContainer
-                  {...(isAdministrator ? {
-                    open: createEmployeeOpen,
-                    onClose: closeCreateEmployeeDialog,
-                    fullWidth: true,
-                    maxWidth: 'md',
-                    'aria-labelledby': 'create-account-dialog-title',
-                  } : {})}
-                  className={isAdministrator ? 'employee-create-dialog' : 'create-card'}
+                  open={createEmployeeOpen}
+                  onClose={closeCreateEmployeeDialog}
+                  fullWidth
+                  maxWidth="md"
+                  aria-labelledby="create-account-dialog-title"
+                  className="employee-create-dialog"
                   id="account-creation"
                 >
-                {isAdministrator
-                  && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
-                  <>
-                    <DialogTitle id="create-account-dialog-title">
-                      Create employee account
-                    </DialogTitle>
-                    <IconButton
-                      className="create-dialog-close"
-                      aria-label="Close create account dialog"
-                      onClick={closeCreateEmployeeDialog}
-                    >
-                      <CloseRoundedIcon />
-                    </IconButton>
-                  </>
-                )}
+                  <DialogTitle id="create-account-dialog-title">
+                    Create employee account
+                  </DialogTitle>
+                  <IconButton
+                    className="create-dialog-close"
+                    aria-label="Close create account dialog"
+                    onClick={closeCreateEmployeeDialog}
+                  >
+                    <CloseRoundedIcon />
+                  </IconButton>
                 <Box className="auth-heading">
                   <span className="auth-kicker">NEW TEAM MEMBER</span>
                   <Typography component="h2">Create an account</Typography>
@@ -2294,75 +2943,488 @@ function App() {
                 </Box>
               )}
 
-              {canManageSales && activeWorkspaceSection === 'sales' && (
+              {canManageSales && ['sales', 'partial-payments', 'refunds', 'sales-deleted'].includes(activeWorkspaceSection) && (
                 <Box className="employee-table-card sales-card" id="sales-management">
                   <Box className="employee-table-heading">
                     <Box>
                       <span className="auth-kicker">SALES MANAGEMENT</span>
-                      <Typography component="h2">Sales entries</Typography>
-                      <Typography>Record client plans, payments, and the assigned CRE.</Typography>
+                      <Typography component="h2">
+                        {activeWorkspaceSection === 'refunds'
+                          ? 'Refunds'
+                          : activeWorkspaceSection === 'partial-payments'
+                            ? 'Partial payments'
+                            : activeWorkspaceSection === 'sales-deleted'
+                              ? 'Deleted sales entries'
+                              : 'Sales entries'}
+                      </Typography>
+                      <Typography>
+                        {activeWorkspaceSection === 'refunds'
+                          ? 'Refund totals are shown as payment outflows.'
+                          : activeWorkspaceSection === 'partial-payments'
+                            ? 'Review sales entries with an outstanding balance.'
+                            : activeWorkspaceSection === 'sales-deleted'
+                              ? 'Deleted entries are retained here and can be restored.'
+                              : 'Record client plans, payments, and the assigned CRE.'}
+                      </Typography>
                     </Box>
                     <Box className="employee-table-actions">
                       <span className="employee-total">
-                        {salesEntries.length} {salesEntries.length === 1 ? 'entry' : 'entries'}
+                        {displayedSalesEntries.length}
+                        {' '}
+                        {displayedSalesEntries.length === 1 ? 'entry' : 'entries'}
                       </span>
+                      <TextField
+                        label="Search payor, client, mobile"
+                        size="small"
+                        value={salesSearchQuery}
+                        onChange={(event) => setSalesSearchQuery(event.target.value)}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start">
+                              <SearchOutlinedIcon fontSize="small" />
+                            </InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        label="Month"
+                        select
+                        size="small"
+                        value={salesMonthFilter}
+                        onChange={(event) => setSalesMonthFilter(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      >
+                        <MenuItem value="">All months</MenuItem>
+                        {salesMonthOptions.map((month) => (
+                          <MenuItem key={month} value={month}>
+                            {formatSalesMonth(month)}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        label="Payment status"
+                        select
+                        size="small"
+                        value={salesPaymentStatusFilter}
+                        onChange={(event) => setSalesPaymentStatusFilter(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      >
+                        <MenuItem value="">All statuses</MenuItem>
+                        {(activeWorkspaceSection === 'refunds'
+                          ? [['refund', 'Refund']]
+                          : activeWorkspaceSection === 'partial-payments'
+                            ? [['partial', 'Partial']]
+                            : [
+                              ['paid', 'Paid'],
+                              ['unpaid', 'Unpaid'],
+                              ['partial', 'Partial'],
+                              ['refund', 'Refund'],
+                            ]
+                        ).map(([value, label]) => (
+                          <MenuItem key={value} value={value}>{label}</MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        label="Plan"
+                        select
+                        size="small"
+                        value={salesPlanFilter}
+                        onChange={(event) => setSalesPlanFilter(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      >
+                        <MenuItem value="">All plans</MenuItem>
+                        {salesPlans.map((plan) => (
+                          <MenuItem key={plan.id} value={String(plan.id)}>
+                            {plan.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        label="Office location"
+                        select
+                        size="small"
+                        value={isTeamLeader && teamLeaderOfficeId ? String(teamLeaderOfficeId) : salesOfficeLocationFilter}
+                        onChange={(event) => setSalesOfficeLocationFilter(event.target.value)}
+                        disabled={Boolean(isTeamLeader && teamLeaderOfficeId)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      >
+                        {!isTeamLeader && <MenuItem value="">All locations</MenuItem>}
+                        {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+                          ? organizationOptions.office_locations.filter((location) => (
+                              (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+                              || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+                            ))
+                          : organizationOptions.office_locations
+                        ).map((location) => (
+                          <MenuItem key={location.id} value={String(location.id)}>
+                            {location.name}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                      <Autocomplete
+                        freeSolo
+                        size="small"
+                        className="sales-filter-payment-method"
+                        sx={{ minWidth: 200, maxWidth: 260 }}
+                        options={salesPaymentMethodFilterOptions}
+                        value={salesPaymentMethodFilter || ''}
+                        inputValue={salesPaymentMethodFilter}
+                        onInputChange={(event, newInputValue, reason) => {
+                          if (reason === 'input') {
+                            setSalesPaymentMethodFilter(newInputValue)
+                          } else if (reason === 'clear') {
+                            setSalesPaymentMethodFilter('')
+                          } else if (reason === 'reset') {
+                            if (newInputValue === MANAGE_PAYMENT_METHODS_OPTION) {
+                              return
+                            }
+                            if (newInputValue === 'All payment methods') {
+                              setSalesPaymentMethodFilter('')
+                            } else {
+                              setSalesPaymentMethodFilter(newInputValue || '')
+                            }
+                          }
+                        }}
+                        onChange={(event, newValue) => {
+                          if (newValue === MANAGE_PAYMENT_METHODS_OPTION) {
+                            setPaymentMethodDialogOpen(true)
+                            return
+                          }
+                          if (!newValue || newValue === 'All payment methods') {
+                            setSalesPaymentMethodFilter('')
+                            return
+                          }
+                          setSalesPaymentMethodFilter(newValue)
+                        }}
+                        filterOptions={(options, params) => {
+                          const input = (params.inputValue || '').toLowerCase().trim()
+                          const filtered = options.filter((option) => {
+                            if (option === MANAGE_PAYMENT_METHODS_OPTION) return false
+                            if (!input) return true
+                            return option.toLowerCase().includes(input)
+                          })
+                          filtered.push(MANAGE_PAYMENT_METHODS_OPTION)
+                          return filtered
+                        }}
+                        renderOption={(props, option) => {
+                          const { key, ...optionProps } = props
+                          if (option === MANAGE_PAYMENT_METHODS_OPTION) {
+                            return (
+                              <li
+                                key={key || 'manage-pm-opt'}
+                                {...optionProps}
+                                style={{
+                                  borderTop: '1px solid #e2e8f0',
+                                  color: '#4b4be6',
+                                  fontWeight: 600,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  padding: '10px 14px',
+                                  cursor: 'pointer',
+                                  backgroundColor: '#fafaff',
+                                }}
+                              >
+                                <EditOutlinedIcon sx={{ fontSize: '1rem', color: '#4b4be6' }} />
+                                + Manage / Edit payment methods…
+                              </li>
+                            )
+                          }
+                          return (
+                            <li key={key || option} {...optionProps}>
+                              {option}
+                            </li>
+                          )
+                        }}
+                        renderInput={(params) => (
+                          <TextField
+                            {...params}
+                            label="Payment method"
+                            placeholder="Filter or select method"
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          />
+                        )}
+                      />
                       <Button
-                        variant="contained"
-                        startIcon={<AddCircleOutlineRoundedIcon />}
-                        onClick={() => {
-                          setSalesSaleDate(TODAY)
-                          setSalesSelectedPlanId('')
-                          setSalesCreateOpen(true)
+                        variant="outlined"
+                        startIcon={<ViewColumnOutlinedIcon />}
+                        onClick={(event) => setColumnSettingsAnchorEl(event.currentTarget)}
+                      >
+                        Columns
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PriceChangeOutlinedIcon />}
+                        onClick={openManageSalesPlans}
+                      >
+                        Payment plans
+                      </Button>
+                      <Button
+                        variant="outlined"
+                        startIcon={<PictureAsPdfOutlinedIcon />}
+                        onClick={downloadSalesPdf}
+                        disabled={!displayedSalesEntries.length}
+                      >
+                        Download PDF
+                      </Button>
+                      {activeWorkspaceSection !== 'sales-deleted' && (
+                        <Button
+                          variant="contained"
+                          startIcon={<AddCircleOutlineRoundedIcon />}
+                          onClick={() => {
+                            setSalesEntryBeingEdited(null)
+                            setSalesSaleDate(formatSalesDate(TODAY))
+                            setSalesSelectedPlanId('')
+                            setSalesPaymentStatus('paid')
+                            setSalesPaymentMethod('upi')
+                            setSalesAddress('')
+                            setSalesAmountReceived('')
+                            setSalesRefundAmount('')
+                            setSalesCreateOpen(true)
+                          }}
+                        >
+                          Add sales entry
+                        </Button>
+                      )}
+                      <Menu
+                        anchorEl={columnSettingsAnchorEl}
+                        open={Boolean(columnSettingsAnchorEl)}
+                        onClose={() => setColumnSettingsAnchorEl(null)}
+                        slotProps={{
+                          paper: {
+                            sx: {
+                              width: 260,
+                              maxHeight: 460,
+                              p: 1,
+                            },
+                          },
                         }}
                       >
-                        Add sales entry
-                      </Button>
+                        <Box
+                          sx={{
+                            px: 1.5,
+                            py: 0.75,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            borderBottom: '1px solid',
+                            borderColor: 'divider',
+                          }}
+                        >
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                            Configure columns
+                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 0.5 }}>
+                            <Button
+                              size="small"
+                              variant="text"
+                              sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
+                              onClick={() => {
+                                const allVisible = Object.keys(DEFAULT_SALES_VISIBLE_COLUMNS).reduce((acc, k) => {
+                                  acc[k] = true
+                                  return acc
+                                }, {})
+                                setSalesVisibleColumns(allVisible)
+                                try {
+                                  localStorage.setItem('sales_visible_columns_v1', JSON.stringify(allVisible))
+                                } catch {}
+                              }}
+                            >
+                              All
+                            </Button>
+                            <Button
+                              size="small"
+                              variant="text"
+                              sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
+                              onClick={() => {
+                                setSalesVisibleColumns(DEFAULT_SALES_VISIBLE_COLUMNS)
+                                try {
+                                  localStorage.setItem('sales_visible_columns_v1', JSON.stringify(DEFAULT_SALES_VISIBLE_COLUMNS))
+                                } catch {}
+                              }}
+                            >
+                              Reset
+                            </Button>
+                          </Box>
+                        </Box>
+                        <Box sx={{ py: 0.5 }}>
+                          {SALES_COLUMNS_CONFIG.map((col) => (
+                            <MenuItem
+                              key={col.key}
+                              dense
+                              onClick={() => {
+                                setSalesVisibleColumns((prev) => {
+                                  const updated = { ...prev, [col.key]: !prev[col.key] }
+                                  try {
+                                    localStorage.setItem('sales_visible_columns_v1', JSON.stringify(updated))
+                                  } catch {}
+                                  return updated
+                                })
+                              }}
+                              sx={{ borderRadius: 1 }}
+                            >
+                              <Checkbox
+                                size="small"
+                                checked={Boolean(salesVisibleColumns[col.key])}
+                                sx={{ p: 0.5, mr: 1 }}
+                              />
+                              <Typography variant="body2">{col.label}</Typography>
+                            </MenuItem>
+                          ))}
+                        </Box>
+                      </Menu>
                     </Box>
                   </Box>
+                  {activeWorkspaceSection !== 'sales-deleted' && (
+                  <Box className="sales-payment-summary-grid">
+                    {salesPeriodCards.map((card) => (
+                      <Box className="sales-payment-summary-card" key={card.label}>
+                        <Typography component="span">{card.label}</Typography>
+                        <Typography component="strong">{formatSalary(card.amount)}</Typography>
+                        <Box className="sales-payment-location-breakdown">
+                          {card.locationAmounts.map((location) => (
+                            <Box key={location.label}>
+                              <Typography component="span">{location.label}</Typography>
+                              <Typography component="strong">
+                                {formatSalary(location.amount)}
+                              </Typography>
+                            </Box>
+                          ))}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                  )}
                   <Box className="employee-table-scroll">
                     <Table size="small" className="employee-table">
                       <TableHead>
                         <TableRow>
-                          <TableCell>Sl. no.</TableCell>
-                          <TableCell>Date</TableCell>
-                          <TableCell>Receipt no.</TableCell>
-                          <TableCell>Payor name</TableCell>
-                          <TableCell>Client name</TableCell>
-                          <TableCell>Plan</TableCell>
-                          <TableCell>Plan expiry</TableCell>
-                          <TableCell>Amount</TableCell>
-                          <TableCell>CRE</TableCell>
-                          <TableCell>Payment status</TableCell>
+                          {salesVisibleColumns.sl_no && <TableCell>Sl. no.</TableCell>}
+                          {salesVisibleColumns.date && <TableCell>Date</TableCell>}
+                          {salesVisibleColumns.receipt_number && <TableCell>Receipt no.</TableCell>}
+                          {salesVisibleColumns.payor_name && <TableCell>Payor name</TableCell>}
+                          {salesVisibleColumns.client_name && <TableCell>Client name</TableCell>}
+                          {salesVisibleColumns.mobile_number && <TableCell>Mobile number</TableCell>}
+                          {salesVisibleColumns.address && <TableCell>Address</TableCell>}
+                          {salesVisibleColumns.office_location && <TableCell>Office location</TableCell>}
+                          {salesVisibleColumns.plan && <TableCell>Plan</TableCell>}
+                          {salesVisibleColumns.payment_method && <TableCell>Payment method</TableCell>}
+                          {salesVisibleColumns.plan_expiry && <TableCell>Plan expiry</TableCell>}
+                          {salesVisibleColumns.amount && <TableCell>Amount</TableCell>}
+                          {salesVisibleColumns.received && <TableCell>Received</TableCell>}
+                          {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
+                          {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
+                          {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
+                          {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {salesEntries.map((entry) => (
+                        {displayedSalesEntries.map((entry) => (
                           <TableRow key={entry.id} hover>
-                            <TableCell>{entry.sl_no}</TableCell>
-                            <TableCell>{entry.date}</TableCell>
-                            <TableCell>{entry.receipt_number}</TableCell>
-                            <TableCell>{entry.payor_name}</TableCell>
-                            <TableCell>{entry.client_name}</TableCell>
-                            <TableCell>{entry.plan_name}</TableCell>
-                            <TableCell>{entry.plan_expiry_date}</TableCell>
-                            <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
-                            <TableCell>{entry.cre_name} · {entry.cre_employee_id}</TableCell>
-                            <TableCell>
-                              {entry.payment_status.charAt(0).toUpperCase()
-                                + entry.payment_status.slice(1)}
-                            </TableCell>
+                            {salesVisibleColumns.sl_no && <TableCell>{entry.sl_no}</TableCell>}
+                            {salesVisibleColumns.date && <TableCell>{formatSalesDate(entry.date)}</TableCell>}
+                            {salesVisibleColumns.receipt_number && <TableCell>{entry.receipt_number}</TableCell>}
+                            {salesVisibleColumns.payor_name && <TableCell>{entry.payor_name}</TableCell>}
+                            {salesVisibleColumns.client_name && <TableCell>{entry.client_name}</TableCell>}
+                            {salesVisibleColumns.mobile_number && <TableCell>{entry.mobile_number}</TableCell>}
+                            {salesVisibleColumns.address && (
+                              <TableCell
+                                sx={{
+                                  maxWidth: 180,
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                                title={entry.address || ''}
+                              >
+                                {entry.address || '—'}
+                              </TableCell>
+                            )}
+                            {salesVisibleColumns.office_location && (
+                              <TableCell>{entry.office_location || '—'}</TableCell>
+                            )}
+                            {salesVisibleColumns.plan && <TableCell>{entry.plan_name}</TableCell>}
+                            {salesVisibleColumns.payment_method && (
+                              <TableCell>
+                                <span className={`sales-payment-method-badge sales-pm-${entry.payment_method || 'upi'}`}>
+                                  {entry.payment_method_display || (PAYMENT_METHODS.find((pm) => pm.value === entry.payment_method)?.label || entry.payment_method || 'UPI')}
+                                </span>
+                              </TableCell>
+                            )}
+                            {salesVisibleColumns.plan_expiry && (
+                              <TableCell>{formatSalesDate(entry.plan_expiry_date)}</TableCell>
+                            )}
+                            {salesVisibleColumns.amount && (
+                              <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
+                            )}
+                            {salesVisibleColumns.received && (
+                              <TableCell>{formatSalary(Number(entry.amount_received || 0))}</TableCell>
+                            )}
+                            {salesVisibleColumns.refunded && (
+                              <TableCell>{formatSalary(Number(entry.refund_amount || 0))}</TableCell>
+                            )}
+                            {salesVisibleColumns.cre && (
+                              <TableCell>{entry.cre_name} · {entry.cre_employee_id}</TableCell>
+                            )}
+                            {salesVisibleColumns.payment_status && (
+                              <TableCell>
+                                <span className={`sales-payment-status sales-payment-status-${entry.payment_status}`}>
+                                  {entry.payment_status.charAt(0).toUpperCase()
+                                    + entry.payment_status.slice(1)}
+                                </span>
+                              </TableCell>
+                            )}
+                            {salesVisibleColumns.actions && (
+                              <TableCell>
+                                {activeWorkspaceSection === 'sales-deleted' ? (
+                                  <IconButton
+                                    aria-label={`Restore sales entry ${entry.sl_no}`}
+                                    onClick={() => handleRestoreSalesEntry(entry)}
+                                    size="small"
+                                    color="primary"
+                                    disabled={loading}
+                                  >
+                                    <RestoreOutlinedIcon fontSize="small" />
+                                  </IconButton>
+                                ) : (
+                                  <>
+                                    <IconButton
+                                      aria-label={`Edit sales entry ${entry.sl_no}`}
+                                      onClick={() => openEditSalesEntry(entry)}
+                                      size="small"
+                                    >
+                                      <EditOutlinedIcon fontSize="small" />
+                                    </IconButton>
+                                    <IconButton
+                                      aria-label={`Delete sales entry ${entry.sl_no}`}
+                                      onClick={() => setSalesEntryBeingDeleted(entry)}
+                                      size="small"
+                                      color="error"
+                                    >
+                                      <DeleteOutlineRoundedIcon fontSize="small" />
+                                    </IconButton>
+                                  </>
+                                )}
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))}
-                        {!salesLoading && !salesEntries.length && (
+                        {!salesLoading && !displayedSalesEntries.length && (
                           <TableRow>
-                            <TableCell colSpan={10} align="center" className="table-empty">
-                              No sales entries have been added yet.
+                            <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
+                              {activeWorkspaceSection === 'refunds'
+                                ? 'No refunds have been recorded.'
+                                : activeWorkspaceSection === 'partial-payments'
+                                  ? 'No partial payments have been recorded.'
+                                  : activeWorkspaceSection === 'sales-deleted'
+                                    ? 'No sales entries have been deleted.'
+                                    : 'No sales entries have been added yet.'}
                             </TableCell>
                           </TableRow>
                         )}
-                        {salesLoading && !salesEntries.length && (
+                        {salesLoading && !displayedSalesEntries.length && (
                           <TableRow>
-                            <TableCell colSpan={10} align="center" className="table-empty">
+                            <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
                               Loading sales entries…
                             </TableCell>
                           </TableRow>
@@ -2372,38 +3434,105 @@ function App() {
                   </Box>
                   <Dialog
                     open={salesCreateOpen}
-                    onClose={() => setSalesCreateOpen(false)}
+                    onClose={() => {
+                      setSalesCreateOpen(false)
+                      setSalesEntryBeingEdited(null)
+                      setSalesPaymentMethod('upi')
+                      setSalesAddress('')
+                    }}
                     fullWidth
                     maxWidth="md"
                     aria-labelledby="sales-create-title"
                   >
-                    <Box component="form" onSubmit={handleCreateSalesEntry}>
-                      <DialogTitle id="sales-create-title">Create sales entry</DialogTitle>
+                    <Box
+                      component="form"
+                      onSubmit={handleCreateSalesEntry}
+                      key={salesEntryBeingEdited?.id || 'new-sales-entry'}
+                    >
+                      <DialogTitle id="sales-create-title">
+                        {salesEntryBeingEdited ? 'Edit sales entry' : 'Create sales entry'}
+                      </DialogTitle>
                       <DialogContent dividers className="inventory-form-content">
                         <Box className="inventory-form-grid">
                           <TextField
                             name="date"
-                            label="Date"
-                            type="date"
+                            label="Date (DD-MM-YYYY)"
+                            placeholder="DD-MM-YYYY"
                             required
                             value={salesSaleDate}
                             onChange={(event) => setSalesSaleDate(event.target.value)}
-                            slotProps={{ inputLabel: { shrink: true } }}
+                            inputProps={{
+                              maxLength: 10,
+                              pattern: '\\d{2}-\\d{2}-\\d{4}',
+                              title: 'Enter the date as DD-MM-YYYY',
+                            }}
+                            helperText="Use DD-MM-YYYY"
                           />
                           <TextField
                             name="receipt_number"
                             label="Receipt no."
                             required
+                            defaultValue={salesEntryBeingEdited?.receipt_number || ''}
                             inputProps={{ maxLength: 50 }}
                           />
-                          <TextField name="payor_name" label="Payor name" required />
-                          <TextField name="client_name" label="Client name" required />
+                          <TextField
+                            name="payor_name"
+                            label="Payor name"
+                            required
+                            defaultValue={salesEntryBeingEdited?.payor_name || ''}
+                          />
+                          <TextField
+                            name="client_name"
+                            label="Client name"
+                            required
+                            defaultValue={salesEntryBeingEdited?.client_name || ''}
+                          />
+                          <TextField
+                            name="mobile_number"
+                            label="Mobile number"
+                            type="tel"
+                            required
+                            defaultValue={salesEntryBeingEdited?.mobile_number || ''}
+                            inputProps={{ maxLength: 20, pattern: '[+0-9() -]+' }}
+                          />
+                          <TextField
+                            name="office_location_id"
+                            label="Office location"
+                            select
+                            required
+                            defaultValue={salesEntryBeingEdited?.office_location_id ?? (isTeamLeader ? teamLeaderOfficeId : '')}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            disabled={isTeamLeader}
+                          >
+                            {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+                              ? organizationOptions.office_locations.filter((location) => (
+                                  (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+                                  || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+                                ))
+                              : organizationOptions.office_locations
+                            ).map((location) => (
+                              <MenuItem key={location.id} value={location.id}>
+                                {location.name}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <TextField
+                            name="address"
+                            label="Client address"
+                            multiline
+                            rows={2}
+                            value={salesAddress}
+                            onChange={(event) => setSalesAddress(event.target.value)}
+                            placeholder="Enter client's address"
+                            sx={{ gridColumn: '1 / -1' }}
+                          />
                           <Box className="inventory-item-type-field">
                             <TextField
                               name="plan_id"
                               label="Plan chosen"
                               select
                               required
+                              fullWidth
                               value={salesSelectedPlanId}
                               onChange={(event) => {
                                 if (event.target.value === '__manage_plans__') {
@@ -2415,25 +3544,36 @@ function App() {
                               slotProps={{ inputLabel: { shrink: true } }}
                             >
                               {!salesPlans.some((plan) => (
-                                plan.amount !== null && plan.duration_days !== null
+                                plan.amount !== null && plan.duration_months !== null
                               )) && (
                                 <MenuItem value="" disabled>No plans configured</MenuItem>
                               )}
                               {salesPlans
                                 .filter((plan) => (
-                                  plan.amount !== null && plan.duration_days !== null
+                                  plan.amount !== null && plan.duration_months !== null
                                 ))
                                 .map((plan) => (
                                 <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>
                               ))}
                               {isAdministrator && (
-                                <MenuItem value="__manage_plans__">
-                                  Manage plans…
+                                <MenuItem value="__manage_plans__" sx={{ color: 'primary.main', fontWeight: 600 }}>
+                                  + Add new / Manage plans…
                                 </MenuItem>
                               )}
                             </TextField>
+                            {isAdministrator && (
+                              <Button
+                                size="small"
+                                variant="text"
+                                onClick={openManageSalesPlans}
+                                startIcon={<PriceChangeOutlinedIcon sx={{ fontSize: '1rem !important' }} />}
+                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.75rem', mt: 0.5 }}
+                              >
+                                + Create new / Manage payment plans
+                              </Button>
+                            )}
                             {!salesPlans.some((plan) => (
-                              plan.amount !== null && plan.duration_days !== null
+                              plan.amount !== null && plan.duration_months !== null
                             )) && (
                               <Typography className="organization-option-empty">
                                 {isAdministrator
@@ -2444,9 +3584,8 @@ function App() {
                           </Box>
                           <TextField
                             name="plan_expiry_date"
-                            label="Plan expiry date"
-                            type="date"
-                            value={salesPlanExpiryDate}
+                            label="Plan expiry date (DD-MM-YYYY)"
+                            value={formatSalesDate(salesPlanExpiryDate)}
                             required={Boolean(selectedSalesPlan)}
                             InputProps={{ readOnly: true }}
                             slotProps={{ inputLabel: { shrink: true } }}
@@ -2459,7 +3598,7 @@ function App() {
                             required={Boolean(selectedSalesPlan)}
                             InputProps={{ readOnly: true }}
                             helperText={selectedSalesPlan
-                              ? `${selectedSalesPlan.duration_days} day plan`
+                              ? `${selectedSalesPlan.duration_months} month plan`
                               : 'Select a plan to fill the amount.'}
                             inputProps={{ min: 0, step: '0.01' }}
                           />
@@ -2468,7 +3607,7 @@ function App() {
                             label="CRE name & ID"
                             select
                             required
-                            defaultValue=""
+                            defaultValue={salesEntryBeingEdited?.cre_id ?? ''}
                             slotProps={{ inputLabel: { shrink: true } }}
                           >
                             {!salesEmployees.length && (
@@ -2484,21 +3623,108 @@ function App() {
                             name="payment_status"
                             label="Payment status"
                             select
-                            defaultValue="paid"
+                            value={salesPaymentStatus}
+                            onChange={(event) => {
+                              setSalesPaymentStatus(event.target.value)
+                              setSalesRefundAmount('')
+                            }}
                             slotProps={{ inputLabel: { shrink: true } }}
                           >
                             <MenuItem value="paid">Paid</MenuItem>
                             <MenuItem value="unpaid">Unpaid</MenuItem>
                             <MenuItem value="partial">Partial</MenuItem>
+                            <MenuItem value="refund">Refund</MenuItem>
                           </TextField>
+                          <Box className="inventory-item-type-field">
+                            <TextField
+                              name="payment_method"
+                              label="Payment method"
+                              select
+                              required
+                              fullWidth
+                              value={salesPaymentMethod}
+                              onChange={(event) => {
+                                if (event.target.value === '__manage_payment_methods__') {
+                                  setPaymentMethodDialogOpen(true)
+                                  return
+                                }
+                                setSalesPaymentMethod(event.target.value)
+                              }}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            >
+                              {!salesPaymentMethods.length && (
+                                <MenuItem value="" disabled>No payment methods configured</MenuItem>
+                              )}
+                              {salesPaymentMethods.map((pm) => (
+                                <MenuItem key={pm.id} value={pm.name}>
+                                  {pm.name}
+                                </MenuItem>
+                              ))}
+                              {isAdministrator && (
+                                <MenuItem value="__manage_payment_methods__" sx={{ color: 'primary.main', fontWeight: 600 }}>
+                                  + Add new / Manage payment methods…
+                                </MenuItem>
+                              )}
+                            </TextField>
+                            {isAdministrator && (
+                              <Button
+                                size="small"
+                                variant="text"
+                                onClick={() => setPaymentMethodDialogOpen(true)}
+                                startIcon={<AddCircleOutlineRoundedIcon sx={{ fontSize: '1rem !important' }} />}
+                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.75rem', mt: 0.5 }}
+                              >
+                                + Add new / Manage payment methods
+                              </Button>
+                            )}
+                          </Box>
+                          <TextField
+                            name="amount_received"
+                            label="Amount received (INR)"
+                            type="number"
+                            required={salesPaymentStatus === 'partial' || salesPaymentStatus === 'refund'}
+                            value={salesAmountReceivedValue}
+                            onChange={(event) => setSalesAmountReceived(event.target.value)}
+                            InputProps={{
+                              readOnly: salesPaymentStatus === 'paid'
+                                || salesPaymentStatus === 'unpaid',
+                            }}
+                            inputProps={{ min: 0, step: '0.01' }}
+                            helperText={salesPaymentStatus === 'refund'
+                              ? 'Enter the amount received before the refund.'
+                              : salesPaymentStatus === 'unpaid'
+                                ? 'No payment has been received.'
+                                : salesPaymentStatus === 'paid'
+                                  ? 'The full plan amount is received.'
+                                  : 'Enter the amount received so far.'}
+                          />
+                          {salesPaymentStatus === 'refund' ? (
+                            <TextField
+                              name="refund_amount"
+                              label="Refund amount (INR)"
+                              type="number"
+                              required
+                              value={salesRefundAmount}
+                              onChange={(event) => setSalesRefundAmount(event.target.value)}
+                              inputProps={{ min: 0.01, step: '0.01' }}
+                            />
+                          ) : (
+                            <input type="hidden" name="refund_amount" value="0" />
+                          )}
                         </Box>
                       </DialogContent>
                       <DialogActions>
                         <Button
                           onClick={() => {
                             setSalesCreateOpen(false)
+                            setSalesEntryBeingEdited(null)
                             setSalesSelectedPlanId('')
-                            setSalesSaleDate(TODAY)
+                            setSalesSaleDate(formatSalesDate(TODAY))
+                            setSalesPaymentStatus('paid')
+                            setSalesPaymentMethod('upi')
+                            setSalesAddress('')
+                            setSalesAmountReceived('')
+                            setSalesRefundAmount('')
                           }}
                           disabled={loading}
                         >
@@ -2507,10 +3733,46 @@ function App() {
                         <Button type="submit" variant="contained" disabled={loading}>
                           {loading
                             ? <CircularProgress size={21} color="inherit" />
-                            : 'Save sales entry'}
+                            : salesEntryBeingEdited
+                              ? 'Update sales entry'
+                              : 'Save sales entry'}
                         </Button>
                       </DialogActions>
                     </Box>
+                  </Dialog>
+                  <Dialog
+                    open={Boolean(salesEntryBeingDeleted)}
+                    onClose={() => setSalesEntryBeingDeleted(null)}
+                    aria-labelledby="sales-entry-delete-title"
+                  >
+                    <DialogTitle id="sales-entry-delete-title">
+                      Delete sales entry?
+                    </DialogTitle>
+                    <DialogContent>
+                      <Typography>
+                        This will permanently delete sales entry
+                        {' '}
+                        {salesEntryBeingDeleted?.sl_no}.
+                      </Typography>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button
+                        onClick={() => setSalesEntryBeingDeleted(null)}
+                        disabled={loading}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        color="error"
+                        variant="contained"
+                        onClick={handleDeleteSalesEntry}
+                        disabled={loading}
+                      >
+                        {loading
+                          ? <CircularProgress size={21} color="inherit" />
+                          : 'Delete entry'}
+                      </Button>
+                    </DialogActions>
                   </Dialog>
                   <Dialog
                     open={salesPlanDialogOpen}
@@ -2533,9 +3795,9 @@ function App() {
                                 ? 'Amount not set'
                                 : formatSalary(Number(plan.amount))}
                               {' · '}
-                              {plan.duration_days === null
+                              {plan.duration_months === null
                                 ? 'Duration not set'
-                                : `${plan.duration_days} days`}
+                                : `${plan.duration_months} months`}
                             </Typography>
                           </Box>
                           <Box>
@@ -2589,11 +3851,11 @@ function App() {
                             inputProps={{ min: 0, step: '0.01' }}
                           />
                           <TextField
-                            name="duration_days"
-                            label="Plan duration (days)"
+                            name="duration_months"
+                            label="Plan duration (months)"
                             type="number"
                             required
-                            defaultValue={salesPlanBeingEdited?.duration_days ?? ''}
+                            defaultValue={salesPlanBeingEdited?.duration_months ?? ''}
                             inputProps={{ min: 1, step: 1 }}
                           />
                         </Box>
@@ -2655,6 +3917,143 @@ function App() {
                           : 'Delete plan'}
                       </Button>
                     </DialogActions>
+                  </Dialog>
+                  <Dialog
+                    open={paymentMethodDialogOpen}
+                    onClose={() => setPaymentMethodDialogOpen(false)}
+                    fullWidth
+                    maxWidth="sm"
+                    aria-labelledby="sales-payment-methods-title"
+                  >
+                    <Box component="form" onSubmit={handleCreatePaymentMethod}>
+                      <DialogTitle id="sales-payment-methods-title">Manage payment methods</DialogTitle>
+                      <DialogContent dividers>
+                        <Typography color="text.secondary" sx={{ mb: 2 }}>
+                          Create or delete payment methods available in sales forms and filters.
+                        </Typography>
+                        {isAdministrator && (
+                          <Box sx={{ display: 'flex', gap: 1, mb: 3 }}>
+                            <TextField
+                              label="New payment method name"
+                              placeholder="e.g. Google Pay, PhonePe, Razorpay"
+                              value={newPaymentMethodName}
+                              onChange={(event) => setNewPaymentMethodName(event.target.value)}
+                              inputProps={{ maxLength: 100 }}
+                              required
+                              fullWidth
+                              size="small"
+                            />
+                            <Button type="submit" variant="contained" disabled={loading} sx={{ whiteSpace: 'nowrap' }}>
+                              Add method
+                            </Button>
+                          </Box>
+                        )}
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                          Existing payment methods ({salesPaymentMethods.length})
+                        </Typography>
+                        {!salesPaymentMethods.length && (
+                          <Typography color="text.secondary">No payment methods configured yet.</Typography>
+                        )}
+                        {salesPaymentMethods.map((pm) => (
+                          <Box
+                            className="organization-option-row"
+                            key={pm.id}
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              py: 0.5,
+                              minHeight: 40,
+                            }}
+                          >
+                            {editingPaymentMethodId === pm.id ? (
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
+                                <TextField
+                                  size="small"
+                                  value={editingPaymentMethodName}
+                                  onChange={(e) => setEditingPaymentMethodName(e.target.value)}
+                                  inputProps={{ maxLength: 100 }}
+                                  autoFocus
+                                  fullWidth
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault()
+                                      handleUpdatePaymentMethod(pm)
+                                    } else if (e.key === 'Escape') {
+                                      setEditingPaymentMethodId(null)
+                                      setEditingPaymentMethodName('')
+                                    }
+                                  }}
+                                />
+                                <IconButton
+                                  size="small"
+                                  color="primary"
+                                  onClick={() => handleUpdatePaymentMethod(pm)}
+                                  disabled={loading || !editingPaymentMethodName.trim()}
+                                  title="Save changes"
+                                >
+                                  <CheckRoundedIcon fontSize="small" />
+                                </IconButton>
+                                <IconButton
+                                  size="small"
+                                  onClick={() => {
+                                    setEditingPaymentMethodId(null)
+                                    setEditingPaymentMethodName('')
+                                  }}
+                                  title="Cancel"
+                                >
+                                  <CloseRoundedIcon fontSize="small" />
+                                </IconButton>
+                              </Box>
+                            ) : (
+                              <>
+                                <Typography sx={{ fontWeight: 500 }}>{pm.name}</Typography>
+                                <Box sx={{ display: 'flex', gap: 0.5 }}>
+                                  {isAdministrator && (
+                                    <IconButton
+                                      aria-label={`Edit ${pm.name} payment method`}
+                                      onClick={() => {
+                                        setEditingPaymentMethodId(pm.id)
+                                        setEditingPaymentMethodName(pm.name)
+                                      }}
+                                      disabled={loading}
+                                      size="small"
+                                      color="primary"
+                                      title="Edit / Rename"
+                                    >
+                                      <EditOutlinedIcon fontSize="small" />
+                                    </IconButton>
+                                  )}
+                                  {isAdministrator && (
+                                    <IconButton
+                                      aria-label={`Remove ${pm.name} payment method`}
+                                      onClick={() => handleDeletePaymentMethod(pm)}
+                                      disabled={loading}
+                                      size="small"
+                                      color="error"
+                                      title="Delete"
+                                    >
+                                      <DeleteOutlineRoundedIcon fontSize="small" />
+                                    </IconButton>
+                                  )}
+                                </Box>
+                              </>
+                            )}
+                          </Box>
+                        ))}
+                      </DialogContent>
+                      <DialogActions>
+                        <Button
+                          onClick={() => {
+                            setPaymentMethodDialogOpen(false)
+                            setEditingPaymentMethodId(null)
+                            setEditingPaymentMethodName('')
+                          }}
+                        >
+                          Done
+                        </Button>
+                      </DialogActions>
+                    </Box>
                   </Dialog>
                 </Box>
               )}
@@ -2882,36 +4281,50 @@ function App() {
               )}
 
               {canManageEmployeeDirectory
-                && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
+                && ![
+                  'inventory',
+                  'sales',
+                  'partial-payments',
+                  'refunds',
+                  'sales-deleted',
+                  'login-history',
+                  'employee-activity',
+                ].includes(activeWorkspaceSection) && (
                 <>
                 {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && (
                 <Box className="admin-summary-grid" aria-label="Employee statistics">
-                  <Box className="admin-summary-card admin-all-locations-card">
-                    <span className="admin-summary-eyebrow">ALL OFFICE LOCATIONS</span>
-                    <Typography component="h2" className="admin-location-name">
-                      Total employees
-                    </Typography>
-                    <Box className="admin-all-locations-totals">
-                      <Box>
-                        <Typography component="p" className="admin-summary-number">
-                          {allLocationsEmployeeCount}
-                        </Typography>
-                        <Typography className="admin-summary-caption">
-                          {allLocationsEmployeeCount === 1 ? 'employee' : 'employees'}
-                        </Typography>
-                      </Box>
-                      <Box className="admin-all-locations-salary">
-                        <Typography className="admin-location-section-title">
-                          Total current salary
-                        </Typography>
-                        <Typography component="p" className="admin-location-salary">
-                          {formatSalary(allLocationsSalary)}
-                        </Typography>
+                  {!isTeamLeader && (
+                    <Box className="admin-summary-card admin-all-locations-card">
+                      <span className="admin-summary-eyebrow">ALL OFFICE LOCATIONS</span>
+                      <Typography component="h2" className="admin-location-name">
+                        Total employees
+                      </Typography>
+                      <Box className="admin-all-locations-totals">
+                        <Box>
+                          <Typography component="p" className="admin-summary-number">
+                            {allLocationsEmployeeCount}
+                          </Typography>
+                          <Typography className="admin-summary-caption">
+                            {allLocationsEmployeeCount === 1 ? 'employee' : 'employees'}
+                          </Typography>
+                        </Box>
+                        <Box className="admin-all-locations-salary">
+                          <Typography className="admin-location-section-title">
+                            Total current salary
+                          </Typography>
+                          <Typography component="p" className="admin-location-salary">
+                            {formatSalary(allLocationsSalary)}
+                          </Typography>
+                        </Box>
                       </Box>
                     </Box>
-                  </Box>
-                  {officeLocationSummaries.map((location) => (
-                    <Box className="admin-summary-card" key={location.id}>
+                  )}
+                  {visibleOfficeLocationSummaries.map((location) => (
+                    <Box
+                      className="admin-summary-card"
+                      key={location.id}
+                      sx={isTeamLeader ? { gridColumn: '1 / -1' } : undefined}
+                    >
                       <Box className="admin-location-card-heading">
                         <Box>
                           <span className="admin-summary-eyebrow">OFFICE LOCATION</span>
@@ -2962,8 +4375,52 @@ function App() {
                       </Box>
                     </Box>
                   ))}
+                  {canManageSales && (
+                    <Box className="admin-summary-card admin-all-locations-card" sx={{ mt: 1 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+                        <Box>
+                          <span className="admin-summary-eyebrow">
+                            {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName.toUpperCase()} SALES OVERVIEW` : 'SALES OVERVIEW'}
+                          </span>
+                          <Typography component="h2" className="admin-location-name">
+                            {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName} Sales & Collections` : 'Total Sales & Collections'}
+                          </Typography>
+                          <Typography className="admin-summary-caption">
+                            {salesSourceEntries.length} {salesSourceEntries.length === 1 ? 'sale entry' : 'sale entries'} recorded
+                          </Typography>
+                        </Box>
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          onClick={() => navigateWorkspace('sales')}
+                          startIcon={<ReceiptLongOutlinedIcon />}
+                        >
+                          Open sales management
+                        </Button>
+                      </Box>
+                      <Box className="sales-payment-summary-grid">
+                        {salesPeriodCards.map((card) => (
+                          <Box className="sales-payment-summary-card" key={`dashboard-${card.label}`}>
+                            <Typography component="span">{card.label}</Typography>
+                            <Typography component="strong">{formatSalary(card.amount)}</Typography>
+                            <Box className="sales-payment-location-breakdown">
+                              {card.locationAmounts.map((location) => (
+                                <Box key={location.label}>
+                                  <Typography component="span">{location.label}</Typography>
+                                  <Typography component="strong">
+                                    {formatSalary(location.amount)}
+                                  </Typography>
+                                </Box>
+                              ))}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    </Box>
+                  )}
                 </Box>
                 )}
+                {(!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
                 <Box className="employee-table-card" id="employees-directory">
                   <Box className="employee-table-heading">
                     <Box>
@@ -3037,6 +4494,15 @@ function App() {
                                 Create employee
                               </Button>
                             </>
+                          )}
+                          {!isAdministrator && canManageAccounts && (
+                            <Button
+                              variant="contained"
+                              startIcon={<PersonAddAlt1OutlinedIcon />}
+                              onClick={openCreateEmployeeDialog}
+                            >
+                              Create employee
+                            </Button>
                           )}
                         </>
                       )}
@@ -3180,6 +4646,7 @@ function App() {
                     </Table>
                   </Box>
                 </Box>
+                )}
                 </>
               )}
             </Box>
@@ -3339,7 +4806,7 @@ function App() {
           <DialogTitle>Manage dropdown options</DialogTitle>
           <DialogContent className="edit-employee-fields">
             <Typography color="text.secondary">
-              Add office locations, departments, and inventory item types.
+              Add office locations, departments, inventory item types, and payment methods.
             </Typography>
             <Box className="organization-option-create">
               <TextField
@@ -3354,6 +4821,7 @@ function App() {
                 <MenuItem value="office_location">Office location</MenuItem>
                 <MenuItem value="department">Department</MenuItem>
                 <MenuItem value="item_type">Inventory item type</MenuItem>
+                <MenuItem value="payment_method">Payment method</MenuItem>
               </TextField>
               <TextField
                 label="Option name"
@@ -3371,6 +4839,7 @@ function App() {
               ['Office locations', organizationOptions.office_locations],
               ['Departments', organizationOptions.departments],
               ['Inventory item types', organizationOptions.item_types],
+              ['Payment methods', organizationOptions.payment_methods || []],
             ].map(([label, options]) => (
               <Box className="organization-option-group" key={label}>
                 <Typography component="h3">{label}</Typography>

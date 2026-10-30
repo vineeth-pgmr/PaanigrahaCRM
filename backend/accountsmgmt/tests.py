@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from api.models import EmployeeProfile
+from api.models import EmployeeProfile, OrganizationOption
 from .models import SalesEntry, SalesPlan
 
 User = get_user_model()
@@ -22,7 +22,11 @@ class SalesEntryApiTests(TestCase):
         self.plan = SalesPlan.objects.create(
             name='Annual Plan',
             amount=Decimal('15000.00'),
-            duration_days=365,
+            duration_months=12,
+        )
+        self.office_location = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+            name='Kozhikode',
         )
         self.cre_user = User.objects.create_user(
             username='sales-cre',
@@ -56,6 +60,8 @@ class SalesEntryApiTests(TestCase):
             'receipt_number': 'RCPT-001',
             'payor_name': 'Alex Payor',
             'client_name': 'Jordan Client',
+            'mobile_number': '9876543210',
+            'office_location_id': self.office_location.pk,
             'plan_id': self.plan.pk,
             'cre_id': self.cre.pk,
             'payment_status': 'paid',
@@ -85,12 +91,39 @@ class SalesEntryApiTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['sl_no'], 1)
         self.assertEqual(response.data['plan_name'], 'Annual Plan')
+        self.assertEqual(response.data['mobile_number'], '9876543210')
+        self.assertEqual(response.data['office_location'], 'Kozhikode')
+        self.assertEqual(response.data['office_location_id'], self.office_location.pk)
         self.assertEqual(response.data['cre_name'], 'Sales Executive')
         self.assertEqual(response.data['cre_employee_id'], 'CRE-001')
         self.assertEqual(response.data['payment_status'], 'paid')
         self.assertEqual(response.data['amount'], '15000.00')
+        self.assertEqual(response.data['amount_received'], '15000.00')
+        self.assertEqual(response.data['refund_amount'], '0.00')
         self.assertEqual(response.data['plan_expiry_date'], '2027-10-19')
         self.assertEqual(self.client.get('/api/sales/').data[0]['id'], response.data['id'])
+
+    def test_deleted_sales_entries_are_separate_and_can_be_restored(self):
+        self.client.force_authenticate(self.sales_user)
+        created = self.client.post('/api/sales/', self.entry_data, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        entry_id = created.data['id']
+
+        deleted = self.client.delete(f'/api/sales/{entry_id}/')
+        self.assertEqual(deleted.status_code, 204)
+        self.assertEqual(self.client.get('/api/sales/').data, [])
+
+        deleted_entries = self.client.get('/api/sales/deleted/')
+        self.assertEqual(deleted_entries.status_code, 200)
+        self.assertEqual(len(deleted_entries.data), 1)
+        self.assertIsNotNone(deleted_entries.data[0]['deleted_at'])
+        self.assertEqual(deleted_entries.data[0]['id'], entry_id)
+
+        restored = self.client.post(f'/api/sales/{entry_id}/restore/')
+        self.assertEqual(restored.status_code, 200, restored.data)
+        self.assertIsNone(restored.data['deleted_at'])
+        self.assertEqual([entry['id'] for entry in self.client.get('/api/sales/').data], [entry_id])
+        self.assertEqual(self.client.get('/api/sales/deleted/').data, [])
 
     def test_sales_entry_defaults_to_paid_and_rejects_invalid_fields(self):
         self.client.force_authenticate(self.sales_user)
@@ -100,12 +133,76 @@ class SalesEntryApiTests(TestCase):
         self.assertEqual(response.data['payment_status'], SalesEntry.PaymentStatus.PAID)
         self.assertEqual(SalesEntry.objects.get(pk=response.data['id']).amount, Decimal('15000.00'))
 
+        unpaid = self.client.post(
+            '/api/sales/',
+            {**self.entry_data, 'receipt_number': 'RCPT-UNPAID', 'payment_status': 'unpaid'},
+            format='json',
+        )
+        self.assertEqual(unpaid.status_code, 201, unpaid.data)
+        self.assertEqual(unpaid.data['amount_received'], '0.00')
+
         invalid_status = self.client.post(
             '/api/sales/',
             {**self.entry_data, 'payment_status': 'refunded'},
             format='json',
         )
         self.assertEqual(invalid_status.status_code, 400)
+
+    def test_partial_and_refund_amounts_are_validated_and_recorded(self):
+        self.client.force_authenticate(self.sales_user)
+        partial = self.client.post(
+            '/api/sales/',
+            {
+                **self.entry_data,
+                'receipt_number': 'RCPT-PARTIAL',
+                'payment_status': 'partial',
+                'amount_received': '5000.00',
+            },
+            format='json',
+        )
+        self.assertEqual(partial.status_code, 201, partial.data)
+        self.assertEqual(partial.data['amount_received'], '5000.00')
+        self.assertEqual(partial.data['refund_amount'], '0.00')
+
+        invalid_partial = self.client.post(
+            '/api/sales/',
+            {
+                **self.entry_data,
+                'receipt_number': 'RCPT-BAD-PARTIAL',
+                'payment_status': 'partial',
+                'amount_received': '15000.00',
+            },
+            format='json',
+        )
+        self.assertEqual(invalid_partial.status_code, 400)
+
+        refund = self.client.post(
+            '/api/sales/',
+            {
+                **self.entry_data,
+                'receipt_number': 'RCPT-REFUND',
+                'payment_status': 'refund',
+                'amount_received': '15000.00',
+                'refund_amount': '4000.00',
+            },
+            format='json',
+        )
+        self.assertEqual(refund.status_code, 201, refund.data)
+        self.assertEqual(refund.data['amount_received'], '15000.00')
+        self.assertEqual(refund.data['refund_amount'], '4000.00')
+
+        invalid_refund = self.client.post(
+            '/api/sales/',
+            {
+                **self.entry_data,
+                'receipt_number': 'RCPT-BAD-REFUND',
+                'payment_status': 'refund',
+                'amount_received': '2000.00',
+                'refund_amount': '3000.00',
+            },
+            format='json',
+        )
+        self.assertEqual(invalid_refund.status_code, 400)
 
     def test_plan_and_cre_must_be_valid(self):
         self.client.force_authenticate(self.admin)
@@ -121,6 +218,24 @@ class SalesEntryApiTests(TestCase):
             format='json',
         )
         self.assertEqual(invalid_cre.status_code, 400)
+        invalid_location = self.client.post(
+            '/api/sales/',
+            {**self.entry_data, 'office_location_id': 99999},
+            format='json',
+        )
+        self.assertEqual(invalid_location.status_code, 400)
+        missing_mobile = self.client.post(
+            '/api/sales/',
+            {key: value for key, value in self.entry_data.items() if key != 'mobile_number'},
+            format='json',
+        )
+        self.assertEqual(missing_mobile.status_code, 400)
+        missing_office_location = self.client.post(
+            '/api/sales/',
+            {key: value for key, value in self.entry_data.items() if key != 'office_location_id'},
+            format='json',
+        )
+        self.assertEqual(missing_office_location.status_code, 400)
         created = self.client.post('/api/sales/', self.entry_data, format='json')
         self.assertEqual(created.status_code, 201, created.data)
         delete_plan = self.client.delete(f'/api/sales-plans/{self.plan.pk}/')
@@ -130,24 +245,24 @@ class SalesEntryApiTests(TestCase):
         self.client.force_authenticate(self.admin)
         created = self.client.post(
             '/api/sales-plans/',
-            {'name': 'Monthly plan', 'amount': '2500.00', 'duration_days': 30},
+            {'name': 'Monthly plan', 'amount': '2500.00', 'duration_months': 1},
             format='json',
         )
         self.assertEqual(created.status_code, 201, created.data)
         self.assertEqual(created.data['amount'], '2500.00')
-        self.assertEqual(created.data['duration_days'], 30)
+        self.assertEqual(created.data['duration_months'], 1)
 
         updated = self.client.patch(
             f"/api/sales-plans/{created.data['id']}/",
-            {'amount': '3000.00', 'duration_days': 45},
+            {'amount': '3000.00', 'duration_months': 2},
             format='json',
         )
         self.assertEqual(updated.status_code, 200, updated.data)
         self.assertEqual(updated.data['amount'], '3000.00')
-        self.assertEqual(updated.data['duration_days'], 45)
+        self.assertEqual(updated.data['duration_months'], 2)
         invalid_plan = self.client.post(
             '/api/sales-plans/',
-            {'name': 'Invalid duration', 'amount': '100.00', 'duration_days': 0},
+            {'name': 'Invalid duration', 'amount': '100.00', 'duration_months': 0},
             format='json',
         )
         self.assertEqual(invalid_plan.status_code, 400)
@@ -167,13 +282,33 @@ class SalesEntryApiTests(TestCase):
         self.assertEqual(response.data['amount'], '15000.00')
         self.assertEqual(response.data['plan_expiry_date'], '2027-10-19')
 
+    def test_plan_expiry_clamps_to_last_day_of_shorter_month(self):
+        self.client.force_authenticate(self.sales_user)
+        monthly_plan = SalesPlan.objects.create(
+            name='Monthly plan',
+            amount=Decimal('100.00'),
+            duration_months=1,
+        )
+        response = self.client.post(
+            '/api/sales/',
+            {
+                **self.entry_data,
+                'date': '2026-01-31',
+                'receipt_number': 'RCPT-MONTH-END',
+                'plan_id': monthly_plan.pk,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['plan_expiry_date'], '2026-02-28')
+
     def test_sales_manager_cannot_manage_plans(self):
         self.client.force_authenticate(self.sales_user)
         self.assertEqual(self.client.get('/api/sales-plans/').status_code, 200)
         self.assertEqual(
             self.client.post(
                 '/api/sales-plans/',
-                {'name': 'Unauthorized', 'amount': '10.00', 'duration_days': 1},
+                {'name': 'Unauthorized', 'amount': '10.00', 'duration_months': 1},
                 format='json',
             ).status_code,
             403,

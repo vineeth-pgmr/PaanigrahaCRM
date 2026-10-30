@@ -5,7 +5,7 @@ from .models import SalesEntry, SalesPlan
 
 @admin.register(SalesPlan)
 class SalesPlanAdmin(admin.ModelAdmin):
-    list_display = ('name', 'amount', 'duration_days')
+    list_display = ('name', 'amount', 'duration_months')
     search_fields = ('name',)
 
 
@@ -20,6 +20,7 @@ class SalesEntryAdmin(admin.ModelAdmin):
         'amount',
         'cre',
         'payment_status',
+        'payment_method',
     )
-    list_filter = ('payment_status', 'plan')
+    list_filter = ('payment_status', 'payment_method', 'plan')
     search_fields = ('receipt_number', 'payor_name', 'client_name', 'cre__full_name')

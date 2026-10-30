@@ -9,8 +9,16 @@ From `backend/`, install the Python dependencies and create the database:
 
 ```sh
 python -m pip install -r requirements.txt
+export DJANGO_SECRET_KEY='replace-with-a-local-development-secret'
+export DJANGO_DEBUG=True
 python manage.py migrate
 ```
+
+The backend loads `DATABASE_URL` from the project-root `.env` or `.env.local`;
+Neon's CLI writes its branch connection strings to `.env.local`. Environment
+variables already set by the shell or host take precedence. Application
+requests use Neon's pooled `DATABASE_URL`; use the direct
+`DATABASE_URL_UNPOOLED` connection for schema migrations.
 
 Create the initial administrator securely with Django's interactive prompt:
 
@@ -38,8 +46,59 @@ npm install
 npm run dev
 ```
 
-Set `VITE_API_URL` if the API is hosted somewhere other than
-`http://127.0.0.1:8000/api`.
+The development server proxies `/api` requests to `http://127.0.0.1:8000`.
+
+## Production deployment
+
+Deploy the Django API and Vite frontend as separate services, or serve the
+frontend build from a static host. Use Python 3.10+ and Node.js 20.19+ or
+22.12+. Do not use SQLite or Django's development server for production.
+
+For the backend service, install `backend/requirements.txt` with `backend/` as
+the working directory and configure these environment variables:
+
+- `DJANGO_SECRET_KEY`: a unique, high-entropy secret stored in the host's secret
+  manager. Django refuses to start without it.
+- `DJANGO_DEBUG=False` (the default).
+- `DJANGO_ALLOWED_HOSTS`: comma-separated hostnames, without schemes.
+- `DATABASE_URL`: PostgreSQL connection URL. `DATABASE_SSL_REQUIRE=True` enables
+  TLS verification requirements for the database connection when supported by
+  the hosting provider.
+- `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`: comma-separated frontend
+  origin URLs, including `https://` and no paths.
+- `MEDIA_ROOT`: a writable persistent volume path for employee profile photos.
+  This is only needed if Neon Object Storage credentials are not configured;
+  the default local media directory is not durable on ephemeral hosts.
+- Neon Object Storage credentials (`AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, and `AWS_REGION`) are injected
+  by the declared private `assets` bucket. Django stores employee photo uploads
+  there and returns signed URLs; do not copy these credentials into frontend
+  variables or commit `.env.local`.
+- `SECURE_SSL_REDIRECT=True` when HTTPS is terminated by a trusted reverse
+  proxy. The app trusts `X-Forwarded-Proto` from that proxy.
+- `SECURE_HSTS_INCLUDE_SUBDOMAINS=True` only if every subdomain is HTTPS-only;
+  `SECURE_HSTS_PRELOAD=True` only if you intend to request browser preload
+  inclusion. Both are optional and Django's deployment check warns about them.
+
+Run these commands for a deployment:
+
+```sh
+python manage.py migrate
+python manage.py collectstatic --noinput
+python manage.py check --deploy
+gunicorn pgcrm_main.wsgi:application --bind 0.0.0.0:$PORT
+```
+
+Configure the host's readiness/health check to request `/health/`; it returns
+`200` only when the database is reachable. Back up the PostgreSQL database and
+the persistent media volume separately.
+
+For the frontend service, install dependencies in `frontend/`, set
+`VITE_API_URL` to the backend's absolute API URL (for example,
+`https://api.example.com/api`), then run `npm run build`. Publish `frontend/dist`
+and configure the static host to route unknown paths to `index.html` for
+client-side navigation. `VITE_API_URL` is embedded in the public frontend
+bundle; never put secrets in `VITE_*` variables.
 
 ## API routes
 
@@ -124,9 +183,17 @@ employees. Sales entries are available at `GET`/`POST /api/sales/` and
 `GET`/`PATCH`/`DELETE /api/sales/<id>/`; use `GET /api/sales-assignees/` to
 populate the CRE selector. Administrators manage plans using `GET`/`POST
 /api/sales-plans/` and `PATCH`/`DELETE /api/sales-plans/<id>/`. Plans include a
-name, INR amount, and duration in days. Sales entry amount and expiry date are
-filled from the chosen plan and sale date; plan entries already in use cannot
-be deleted. Payment status defaults to Paid.
+name, INR amount, and duration in months. Existing plan durations are converted
+from days to months, rounding up. Sales entry amount and expiry date are filled
+from the chosen plan and sale date, with expiry dates clamped to the last day of
+shorter months. Payment statuses are Paid, Unpaid, Partial, and Refund. Entries
+record received and refunded amounts separately; partial payments require a
+positive amount below the plan price, and refunds require a positive refund not
+greater than the amount originally received. The Accounts Mgmt section
+separates sales, partial payments, and refunds, with daily, weekly, monthly,
+and yearly payment summaries based on the sale date. Refund summaries show
+refund outflows, while the other summaries show net receipts. Deleting a sales
+entry moves it to the Deleted tab, where it can be restored.
 
 Run `python manage.py migrate` after updating the backend. Administrators can
 manage office-location, department, and item-type choices from the

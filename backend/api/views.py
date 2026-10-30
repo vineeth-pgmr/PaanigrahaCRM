@@ -148,6 +148,15 @@ class OrganizationOptionListCreateView(APIView):
 
     def get(self, request):
         options = OrganizationOption.objects.all()
+        if not options.filter(category=OrganizationOption.Category.PAYMENT_METHOD).exists():
+            default_methods = ['UPI', 'Bank Transfer', 'Cash', 'Card', 'Cheque', 'Other']
+            for name in default_methods:
+                OrganizationOption.objects.get_or_create(
+                    category=OrganizationOption.Category.PAYMENT_METHOD,
+                    name=name,
+                )
+            options = OrganizationOption.objects.all()
+
         return Response({
             'office_locations': OrganizationOptionSerializer(
                 options.filter(category=OrganizationOption.Category.OFFICE_LOCATION),
@@ -159,6 +168,10 @@ class OrganizationOptionListCreateView(APIView):
             ).data,
             'item_types': OrganizationOptionSerializer(
                 options.filter(category=OrganizationOption.Category.ITEM_TYPE),
+                many=True,
+            ).data,
+            'payment_methods': OrganizationOptionSerializer(
+                options.filter(category=OrganizationOption.Category.PAYMENT_METHOD),
                 many=True,
             ).data,
         })
@@ -175,6 +188,28 @@ class OrganizationOptionListCreateView(APIView):
 
 class OrganizationOptionDeleteView(APIView):
     permission_classes = [IsAdministrator]
+
+    def patch(self, request, pk):
+        try:
+            option = OrganizationOption.objects.get(pk=pk)
+        except OrganizationOption.DoesNotExist as exc:
+            from rest_framework.exceptions import NotFound
+
+            raise NotFound('Organization option not found.') from exc
+
+        new_name = request.data.get('name', '').strip()
+        if not new_name:
+            return Response({'name': ['Name is required.']}, status=status.HTTP_400_BAD_REQUEST)
+        if OrganizationOption.objects.filter(category=option.category, name__iexact=new_name).exclude(pk=option.pk).exists():
+            return Response({'name': ['An option with this name already exists.']}, status=status.HTTP_400_BAD_REQUEST)
+
+        old_name = option.name
+        option.name = new_name
+        option.save(update_fields=['name'])
+        if option.category == OrganizationOption.Category.PAYMENT_METHOD:
+            from accountsmgmt.models import SalesEntry
+            SalesEntry.objects.filter(payment_method__iexact=old_name).update(payment_method=new_name)
+        return Response(OrganizationOptionSerializer(option).data)
 
     def delete(self, request, pk):
         try:

@@ -10,6 +10,7 @@ class OrganizationOption(models.Model):
         DEPARTMENT = 'department', 'Department'
         ITEM_TYPE = 'item_type', 'Inventory item type'
         SALES_PLAN = 'sales_plan', 'Sales plan'
+        PAYMENT_METHOD = 'payment_method', 'Payment method'
 
     category = models.CharField(max_length=20, choices=Category.choices)
     name = models.CharField(max_length=100)

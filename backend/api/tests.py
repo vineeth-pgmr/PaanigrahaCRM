@@ -20,6 +20,14 @@ from .models import (
 User = get_user_model()
 
 
+class HealthCheckTests(TestCase):
+    def test_health_check_reports_database_availability(self):
+        response = self.client.get('/health/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'status': 'ok'})
+
+
 class EmployeeApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()
