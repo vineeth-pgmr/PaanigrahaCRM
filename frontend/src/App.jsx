@@ -57,8 +57,17 @@ import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import './App.css'
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
-const API_URL = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`
-  .replace(/\/$/, '')
+const API_URL = (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`).replace(/\/+$/, '')
+const BACKEND_BASE_URL = API_URL.replace(/\/api$/, '')
+
+function getMediaUrl(url) {
+  if (!url) return undefined
+  if (url.startsWith('blob:') || url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) {
+    return url
+  }
+  const cleanUrl = url.startsWith('/') ? url : `/${url}`
+  return BACKEND_BASE_URL ? `${BACKEND_BASE_URL}${cleanUrl}` : cleanUrl
+}
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const TODAY = new Date().toISOString().slice(0, 10)
 
@@ -2070,7 +2079,7 @@ function App() {
                 onClick={(event) => setProfileMenuAnchor(event.currentTarget)}
               >
                 <Avatar
-                  src={currentEmployee?.profile_picture || undefined}
+                  src={getMediaUrl(currentEmployee?.profile_picture)}
                   className="navbar-avatar"
                   alt={profileName}
                 >
@@ -2105,7 +2114,7 @@ function App() {
           <Box component="aside" className="workspace-sidebar" aria-label="Workspace navigation">
             <Box className="sidebar-user">
               <Avatar
-                src={currentEmployee?.profile_picture || undefined}
+                src={getMediaUrl(currentEmployee?.profile_picture)}
                 className="sidebar-avatar"
               >
                 {(currentEmployee?.full_name || currentEmployee?.username || 'U')
@@ -2665,7 +2674,7 @@ function App() {
                     />
                     <label htmlFor="profile-picture" className="upload-label">
                       {imagePreview
-                        ? <Avatar src={imagePreview} className="upload-avatar" />
+                        ? <Avatar src={getMediaUrl(imagePreview)} className="upload-avatar" />
                         : <span className="upload-icon"><AddAPhotoOutlinedIcon /></span>}
                       <span className="upload-copy">
                         <b>{selectedImage ? selectedImage.name : 'Add a profile photo'}</b>
@@ -4615,7 +4624,7 @@ function App() {
                             <TableCell>
                               <Box className="table-employee">
                                 <Avatar
-                                  src={employee.profile_picture || undefined}
+                                  src={getMediaUrl(employee.profile_picture)}
                                   className="table-avatar"
                                 >
                                   {employee.full_name.charAt(0).toUpperCase()}
@@ -4947,7 +4956,7 @@ function App() {
             <>
               <Box className="employee-view-heading">
                 <Avatar
-                  src={employeeBeingViewed.profile_picture || undefined}
+                  src={getMediaUrl(employeeBeingViewed.profile_picture)}
                   className="employee-view-avatar"
                   alt={employeeBeingViewed.full_name}
                 >
@@ -5102,7 +5111,7 @@ function App() {
                   />
                   <label htmlFor="edit-profile-picture" className="upload-label">
                     {editImagePreview ? (
-                      <Avatar src={editImagePreview} className="upload-avatar" />
+                      <Avatar src={getMediaUrl(editImagePreview)} className="upload-avatar" />
                     ) : (
                       <span className="upload-icon">
                         <AddAPhotoOutlinedIcon />
