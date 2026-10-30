@@ -274,6 +274,12 @@ class ManagedEmployeeUpdateSerializer(serializers.ModelSerializer):
         allow_blank=True,
         trim_whitespace=True,
     )
+    profile_picture = serializers.ImageField(
+        required=False,
+        allow_empty_file=False,
+        allow_null=True,
+        max_length=255,
+    )
 
     class Meta:
         model = EmployeeProfile
@@ -304,7 +310,25 @@ class ManagedEmployeeUpdateSerializer(serializers.ModelSerializer):
             'date_of_joining',
             'date_of_leaving',
             'basic_salary',
+            'profile_picture',
         )
+
+    def to_internal_value(self, data):
+        if hasattr(data, '_mutable'):
+            data = data.copy()
+        elif isinstance(data, dict):
+            data = dict(data)
+        for field in (
+            'date_of_joining',
+            'date_of_leaving',
+            'basic_salary',
+            'office_location_id',
+            'department_id',
+            'profile_picture',
+        ):
+            if field in data and data[field] == '':
+                data[field] = None
+        return super().to_internal_value(data)
 
     def validate_basic_salary(self, value):
         if value is not None and value < Decimal('0'):
@@ -433,6 +457,12 @@ class ManagedEmployeeUpdateSerializer(serializers.ModelSerializer):
 
         if user_data or full_name is not None or role is not None:
             instance.user.save()
+
+        if 'profile_picture' in validated_data and validated_data['profile_picture'] is None:
+            if instance.profile_picture:
+                instance.profile_picture.delete(save=False)
+            validated_data['profile_picture'] = ''
+
         return super().update(instance, validated_data)
 
 

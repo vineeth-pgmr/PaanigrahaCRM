@@ -5,6 +5,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.db.models.deletion import ProtectedError
 from rest_framework import generics, permissions, serializers, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.exceptions import (
     AuthenticationFailed,
     NotFound,
@@ -565,6 +566,7 @@ class InventoryAssigneeListView(APIView):
 
 class ManagedEmployeeDetailView(APIView):
     permission_classes = [CanManageEmployeeDirectory]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_object(self, pk, user):
         return get_managed_employee(pk, user)

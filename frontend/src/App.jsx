@@ -380,6 +380,10 @@ function App() {
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState('')
   const imagePreviewUrl = useRef('')
+  const [editSelectedImage, setEditSelectedImage] = useState(null)
+  const [editImagePreview, setEditImagePreview] = useState('')
+  const [removeEditImage, setRemoveEditImage] = useState(false)
+  const editImagePreviewUrl = useRef('')
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState({ open: false, message: '', severity: 'success' })
   const [showPassword, setShowPassword] = useState(false)
@@ -396,6 +400,7 @@ function App() {
 
   useEffect(() => () => {
     if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
+    if (editImagePreviewUrl.current) URL.revokeObjectURL(editImagePreviewUrl.current)
   }, [])
 
   useEffect(() => {
@@ -866,30 +871,92 @@ function App() {
     }
   }
 
+  const handleOpenEditEmployee = (employee) => {
+    if (editImagePreviewUrl.current) {
+      URL.revokeObjectURL(editImagePreviewUrl.current)
+      editImagePreviewUrl.current = ''
+    }
+    setEditSelectedImage(null)
+    setRemoveEditImage(false)
+    setEditImagePreview(employee.profile_picture || '')
+    setEmployeeBeingEdited(employee)
+  }
+
+  const handleCloseEditEmployee = () => {
+    if (editImagePreviewUrl.current) {
+      URL.revokeObjectURL(editImagePreviewUrl.current)
+      editImagePreviewUrl.current = ''
+    }
+    setEditSelectedImage(null)
+    setRemoveEditImage(false)
+    setEditImagePreview('')
+    setEmployeeBeingEdited(null)
+  }
+
+  const handleEditImageChange = (event) => {
+    const file = event.target.files?.[0] || null
+    if (file && file.size > MAX_IMAGE_SIZE) {
+      showNotice('Choose an image that is 5 MB or smaller.', 'error')
+      return
+    }
+    if (editImagePreviewUrl.current) URL.revokeObjectURL(editImagePreviewUrl.current)
+    editImagePreviewUrl.current = file ? URL.createObjectURL(file) : ''
+    setEditSelectedImage(file)
+    setRemoveEditImage(false)
+    setEditImagePreview(editImagePreviewUrl.current || employeeBeingEdited?.profile_picture || '')
+  }
+
+  const handleRemoveEditImage = () => {
+    if (editImagePreviewUrl.current) {
+      URL.revokeObjectURL(editImagePreviewUrl.current)
+      editImagePreviewUrl.current = ''
+    }
+    setEditSelectedImage(null)
+    setRemoveEditImage(true)
+    setEditImagePreview('')
+  }
+
   const handleUpdateEmployee = async (event) => {
     event.preventDefault()
     if (!employeeBeingEdited) return
-    const data = Object.fromEntries(new FormData(event.currentTarget))
-    if (isAdministrator && employeeBeingEdited) {
-      data.can_manage_employee_directory = employeeBeingEdited.can_manage_employee_directory
-      data.can_manage_inventory = employeeBeingEdited.can_manage_inventory
-      data.can_manage_sales = employeeBeingEdited.can_manage_sales
+    const form = event.currentTarget
+    const formData = new FormData(form)
+
+    if (editSelectedImage) {
+      if (editSelectedImage.size > MAX_IMAGE_SIZE) {
+        showNotice('Choose an image that is 5 MB or smaller.', 'error')
+        return
+      }
+      formData.set('profile_picture', editSelectedImage)
+    } else if (removeEditImage) {
+      formData.set('profile_picture', '')
+    } else {
+      formData.delete('profile_picture')
     }
-    if (data.office_location_id === '') data.office_location_id = null
-    if (data.department_id === '') data.department_id = null
-    if (!data.date_of_leaving) delete data.date_of_leaving
-    for (const field of ['date_of_joining', 'basic_salary']) {
-      if (data[field] === '') data[field] = null
+
+    if (isAdministrator) {
+      formData.set('can_manage_employee_directory', String(Boolean(employeeBeingEdited.can_manage_employee_directory)))
+      formData.set('can_manage_inventory', String(Boolean(employeeBeingEdited.can_manage_inventory)))
+      formData.set('can_manage_sales', String(Boolean(employeeBeingEdited.can_manage_sales)))
     }
+
+    if (!formData.get('date_of_leaving')) {
+      formData.delete('date_of_leaving')
+    }
+    for (const field of ['date_of_joining', 'basic_salary', 'office_location_id', 'department_id']) {
+      if (!formData.get(field)) {
+        formData.set(field, '')
+      }
+    }
+
     setLoading(true)
     try {
       const response = await apiFetch(`${API_URL}/employees/${employeeBeingEdited.id}/`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
         },
-        body: JSON.stringify(data),
+        body: formData,
       })
       const employee = await response.json()
       if (!response.ok) throw new Error(getErrorMessage(employee))
@@ -900,7 +967,7 @@ function App() {
         sessionStorage.setItem('employeeProfile', JSON.stringify(employee))
         setCurrentEmployee((current) => ({ ...current, ...employee }))
       }
-      setEmployeeBeingEdited(null)
+      handleCloseEditEmployee()
       showNotice(`${employee.full_name}'s account was updated.`)
     } catch (error) {
       showNotice(error.message || 'Unable to update this account.', 'error')
@@ -4607,7 +4674,7 @@ function App() {
                                   {isAllEmployeesDirectory && (
                                     <IconButton
                                       aria-label={`Edit ${employee.full_name}`}
-                                      onClick={() => setEmployeeBeingEdited(employee)}
+                                      onClick={() => handleOpenEditEmployee(employee)}
                                       size="small"
                                     >
                                       <EditOutlinedIcon fontSize="small" />
@@ -5016,7 +5083,7 @@ function App() {
       </Dialog>
       <Dialog
         open={Boolean(employeeBeingEdited)}
-        onClose={() => setEmployeeBeingEdited(null)}
+        onClose={handleCloseEditEmployee}
         fullWidth
         maxWidth="md"
       >
@@ -5025,6 +5092,38 @@ function App() {
           <DialogContent className="edit-employee-fields">
             {employeeBeingEdited && (
               <>
+                <Box className={`upload-box edit-upload-box${editImagePreview ? ' has-image' : ''}`}>
+                  <input
+                    id="edit-profile-picture"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEditImageChange}
+                    hidden
+                  />
+                  <label htmlFor="edit-profile-picture" className="upload-label">
+                    {editImagePreview ? (
+                      <Avatar src={editImagePreview} className="upload-avatar" />
+                    ) : (
+                      <span className="upload-icon">
+                        <AddAPhotoOutlinedIcon />
+                      </span>
+                    )}
+                    <span className="upload-copy">
+                      <b>{editSelectedImage ? editSelectedImage.name : (editImagePreview ? 'Change profile photo' : 'Add a profile photo')}</b>
+                      <small>{editSelectedImage ? 'Choose a different image' : (editImagePreview ? 'Click to replace photo (PNG or JPG, up to 5 MB)' : 'PNG or JPG, up to 5 MB')}</small>
+                    </span>
+                  </label>
+                  {editImagePreview && (
+                    <Button
+                      size="small"
+                      color="inherit"
+                      onClick={handleRemoveEditImage}
+                      className="edit-upload-remove-btn"
+                    >
+                      Remove photo
+                    </Button>
+                  )}
+                </Box>
                 <TextField
                   name="employee_id"
                   label="Employee ID"
@@ -5311,7 +5410,7 @@ function App() {
             )}
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setEmployeeBeingEdited(null)}>Cancel</Button>
+            <Button onClick={handleCloseEditEmployee}>Cancel</Button>
             <Button type="submit" variant="contained" disabled={loading}>
               {loading ? 'Saving…' : 'Save changes'}
             </Button>

@@ -1331,6 +1331,24 @@
   padding-top: 10px !important;
 }
 
+.edit-upload-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 12px;
+}
+
+.edit-upload-box .upload-label {
+  flex: 1;
+}
+
+.edit-upload-remove-btn {
+  font-size: 11px !important;
+  color: #d32f2f !important;
+  text-transform: none !important;
+  white-space: nowrap;
+}
+
 .edit-employee-fields .MuiInputBase-root {
   font-size: 13px;
 }
