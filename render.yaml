@@ -4,7 +4,6 @@ services:
     name: pgcrm-backend
     runtime: python
     rootDir: backend
-    plan: free
     buildCommand: "./build.sh"
     startCommand: "gunicorn pgcrm_main.wsgi:application"
     healthCheckPath: /health/
