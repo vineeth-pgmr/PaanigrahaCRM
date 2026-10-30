@@ -9,6 +9,9 @@ from .views import (
     EmployeeTokenObtainPairView,
     EmployeeListView,
     EmployeeRegistrationView,
+    InventoryItemListCreateView,
+    InventoryItemDetailView,
+    InventoryAssigneeListView,
     ManagedEmployeeDetailView,
     ManagedEmployeeCreateView,
     ManagedEmployeeLoginAccessView,
@@ -55,6 +58,21 @@ urlpatterns = [
         name='employee_register',
     ),
     path('employees/', EmployeeListView.as_view(), name='employee_list'),
+    path(
+        'inventory-assignees/',
+        InventoryAssigneeListView.as_view(),
+        name='inventory_assignee_list',
+    ),
+    path(
+        'inventory-items/',
+        InventoryItemListCreateView.as_view(),
+        name='inventory_item_list_create',
+    ),
+    path(
+        'inventory-items/<int:pk>/',
+        InventoryItemDetailView.as_view(),
+        name='inventory_item_detail',
+    ),
     path('employees/create/', ManagedEmployeeCreateView.as_view(), name='employee_create'),
     path(
         'employees/<int:pk>/reset-password/',

@@ -24,6 +24,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .models import (
     EmployeeManagementEvent,
     EmployeeProfile,
+    InventoryItem,
     LoginSession,
     OrganizationOption,
 )
@@ -32,6 +33,7 @@ from .serializers import (
     EmployeeManagementEventSerializer,
     EmployeeProfileSerializer,
     EmployeeRegistrationSerializer,
+    InventoryItemSerializer,
     ManagedEmployeeLoginAccessSerializer,
     ManagedEmployeePasswordResetSerializer,
     ManagedEmployeeUpdateSerializer,
@@ -94,6 +96,19 @@ class CanManageEmployeeDirectory(permissions.BasePermission):
             return False
 
 
+class CanManageInventory(permissions.BasePermission):
+    def has_permission(self, request, view):
+        user = request.user
+        if not user.is_authenticated:
+            return False
+        if user_role(user) == EmployeeProfile.Role.ADMIN:
+            return True
+        try:
+            return user.employee_profile.can_manage_inventory
+        except EmployeeProfile.DoesNotExist:
+            return False
+
+
 def get_managed_employee(pk, user):
     queryset = EmployeeProfile.objects.select_related(
         'user',
@@ -142,6 +157,10 @@ class OrganizationOptionListCreateView(APIView):
                 options.filter(category=OrganizationOption.Category.DEPARTMENT),
                 many=True,
             ).data,
+            'item_types': OrganizationOptionSerializer(
+                options.filter(category=OrganizationOption.Category.ITEM_TYPE),
+                many=True,
+            ).data,
         })
 
     def post(self, request):
@@ -165,6 +184,11 @@ class OrganizationOptionDeleteView(APIView):
 
             raise NotFound('Organization option not found.') from exc
 
+        if (
+            option.category == OrganizationOption.Category.ITEM_TYPE
+            and InventoryItem.objects.filter(item_type__iexact=option.name).exists()
+        ):
+            raise PermissionDenied('This item type is used by inventory and cannot be deleted.')
         try:
             option.delete()
         except ProtectedError as exc:
@@ -426,6 +450,14 @@ class CurrentEmployeeView(APIView):
                 and employee.can_manage_employee_directory
             )
         )
+        data['can_manage_inventory'] = (
+            role == EmployeeProfile.Role.ADMIN
+            or bool(employee and employee.can_manage_inventory)
+        )
+        data['can_manage_sales'] = (
+            role == EmployeeProfile.Role.ADMIN
+            or bool(employee and employee.can_manage_sales)
+        )
         return Response(data)
 
 
@@ -455,6 +487,47 @@ class EmployeeListView(generics.ListAPIView):
         return queryset.order_by('full_name')
 
 
+class InventoryItemListCreateView(generics.ListCreateAPIView):
+    serializer_class = InventoryItemSerializer
+    permission_classes = [CanManageInventory]
+
+    def get_queryset(self):
+        return InventoryItem.objects.select_related(
+            'office_location',
+        ).prefetch_related(
+            'assigned_to',
+        )
+
+
+class InventoryItemDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = InventoryItemSerializer
+    permission_classes = [CanManageInventory]
+    queryset = InventoryItem.objects.select_related(
+        'office_location',
+    ).prefetch_related(
+        'assigned_to',
+    )
+
+
+class InventoryAssigneeListView(APIView):
+    permission_classes = [CanManageInventory]
+
+    def get(self, request):
+        queryset = EmployeeProfile.objects.filter(
+            user__is_active=True,
+            deleted_at__isnull=True,
+        )
+        if user_role(request.user) != EmployeeProfile.Role.ADMIN:
+            queryset = queryset.exclude(
+                role=EmployeeProfile.Role.ADMIN,
+            ).exclude(user__is_staff=True).exclude(user__is_superuser=True)
+        return Response(list(queryset.order_by('full_name').values(
+            'id',
+            'employee_id',
+            'full_name',
+        )))
+
+
 class ManagedEmployeeDetailView(APIView):
     permission_classes = [CanManageEmployeeDirectory]
 
@@ -475,6 +548,14 @@ class ManagedEmployeeDetailView(APIView):
         if not is_administrator and 'can_manage_employee_directory' in request.data:
             raise PermissionDenied(
                 'Only administrators can change employee management access.'
+            )
+        if not is_administrator and 'can_manage_inventory' in request.data:
+            raise PermissionDenied(
+                'Only administrators can change inventory management access.'
+            )
+        if not is_administrator and 'can_manage_sales' in request.data:
+            raise PermissionDenied(
+                'Only administrators can change sales management access.'
             )
         if employee.deleted_at is not None:
             raise PermissionDenied('Restore this employee before editing the account.')
@@ -596,6 +677,20 @@ class ManagedEmployeeCreateView(APIView):
         ):
             raise PermissionDenied(
                 'Only administrators can grant employee management access.'
+            )
+        if (
+            role != EmployeeProfile.Role.ADMIN
+            and serializer.validated_data.get('can_manage_inventory')
+        ):
+            raise PermissionDenied(
+                'Only administrators can grant inventory management access.'
+            )
+        if (
+            role != EmployeeProfile.Role.ADMIN
+            and serializer.validated_data.get('can_manage_sales')
+        ):
+            raise PermissionDenied(
+                'Only administrators can grant sales management access.'
             )
         new_role = serializer.validated_data['role']
         if (

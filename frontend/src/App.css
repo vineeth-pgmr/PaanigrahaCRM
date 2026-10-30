@@ -317,6 +317,11 @@
   text-align: left;
 }
 
+.sidebar-nav-subitem {
+  width: calc(100% - 14px);
+  margin-left: 14px !important;
+}
+
 .sidebar-nav-item .MuiButton-startIcon {
   margin-right: 12px;
   color: #9293aa;
@@ -697,6 +702,148 @@
   border-radius: 17px;
   background: #fff;
   box-shadow: 0 12px 36px rgba(47, 47, 103, 0.045);
+}
+
+.inventory-card {
+  grid-column: 1 / -1;
+}
+
+.inventory-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 8px 0 22px;
+}
+
+.inventory-summary-card {
+  min-width: 0;
+  padding: 17px 19px;
+  border: 1px solid #eeeff7;
+  border-radius: 13px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(224, 224, 255, 0.32), transparent 58%),
+    #fff;
+}
+
+.inventory-summary-card > span {
+  color: #77788c;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.inventory-summary-content {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.inventory-summary-card p {
+  margin: 10px 0 2px;
+  color: #5555df;
+  font-size: 30px;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.inventory-summary-card small {
+  color: #9293a6;
+  font-size: 10px;
+}
+
+.inventory-summary-breakdown {
+  display: grid;
+  gap: 5px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f7;
+}
+
+.inventory-summary-breakdown span {
+  color: #77788c;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.inventory-summary-amount {
+  min-width: 0;
+  padding-top: 10px;
+  text-align: right;
+}
+
+.inventory-summary-amount small {
+  color: #9293a6;
+  font-size: 10px;
+}
+
+.inventory-summary-amount p {
+  overflow-wrap: anywhere;
+  margin-top: 5px;
+  color: #32816c;
+  font-size: clamp(14px, 1.6vw, 19px);
+}
+
+.inventory-form-content {
+  padding-top: 24px !important;
+}
+
+.inventory-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.inventory-assignee-field {
+  grid-column: 1 / -1;
+}
+
+.inventory-item-type-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.inventory-item-type-field .MuiTextField-root {
+  width: 100%;
+}
+
+.inventory-add-item-type {
+  min-height: 27px;
+  padding: 2px 5px !important;
+  color: #5555cf !important;
+  font-size: 10px !important;
+  text-transform: none !important;
+}
+
+.inventory-add-item-type .MuiSvgIcon-root {
+  font-size: 15px;
+}
+
+.inventory-charger-options {
+  min-height: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  color: #55566a;
+  font-size: 12px;
+}
+
+.inventory-charger-options > span {
+  width: 100%;
+  color: #77788c;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.inventory-charger-options .MuiFormControlLabel-root {
+  margin-left: 0;
+}
+
+.inventory-charger-options .MuiFormControlLabel-label {
+  font-size: 11px;
 }
 
 .admin-dashboard .employee-table-card {
@@ -1107,6 +1254,19 @@
   min-height: 39px;
   padding: 0 4px 0 10px;
   border-bottom: 1px solid #f0f0f6;
+}
+
+.sales-plan-form {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #ededf4;
+}
+
+.sales-plan-form > h3 {
+  margin: 0 0 14px;
+  color: #27283d;
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .organization-option-row p,
@@ -1847,6 +2007,14 @@
     padding: 19px 14px;
   }
 
+  .inventory-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inventory-assignee-field {
+    grid-column: auto;
+  }
+
   .admin-summary-grid {
     grid-template-columns: 1fr;
     gap: 11px;
@@ -1855,6 +2023,20 @@
   .admin-summary-card {
     min-height: 150px;
     padding: 17px;
+  }
+
+  .inventory-summary-grid {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+
+  .inventory-summary-card {
+    padding: 14px 16px;
+  }
+
+  .inventory-summary-card p {
+    display: inline-block;
+    margin: 0 8px 0 0;
   }
 
   .admin-all-locations-card {
@@ -1986,6 +2168,10 @@
     min-width: 0;
     padding: 6px !important;
     font-size: 9px !important;
+  }
+
+  .navbar-employee-directory-management {
+    display: none !important;
   }
 
   .navbar-employee-management .MuiButton-startIcon {

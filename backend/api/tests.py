@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 from .models import (
     EmployeeManagementEvent,
     EmployeeProfile,
+    InventoryItem,
     LoginSession,
     OrganizationOption,
 )
@@ -265,12 +266,40 @@ class EmployeeApiTests(TestCase):
             {
                 **self.registration_data,
                 'can_manage_employee_directory': 'true',
+                'can_manage_inventory': 'true',
+                'can_manage_sales': 'true',
             },
             format='multipart',
         )
 
         self.assertEqual(response.status_code, 400)
         self.assertIn('can_manage_employee_directory', response.data)
+        self.assertFalse(User.objects.filter(username='jordan').exists())
+
+        response = self.client.post(
+            '/api/employees/register/',
+            {
+                **self.registration_data,
+                'can_manage_inventory': 'true',
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('can_manage_inventory', response.data)
+        self.assertFalse(User.objects.filter(username='jordan').exists())
+
+        response = self.client.post(
+            '/api/employees/register/',
+            {
+                **self.registration_data,
+                'can_manage_sales': 'true',
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('can_manage_sales', response.data)
         self.assertFalse(User.objects.filter(username='jordan').exists())
 
     def test_employee_directory_is_admin_only(self):
@@ -1056,12 +1085,16 @@ class EmployeeApiTests(TestCase):
             {
                 **self.registration_data,
                 'can_manage_employee_directory': 'true',
+                'can_manage_inventory': 'true',
+                'can_manage_sales': 'true',
             },
             format='multipart',
         )
 
         self.assertEqual(response.status_code, 201, response.data)
         self.assertTrue(response.data['can_manage_employee_directory'])
+        self.assertTrue(response.data['can_manage_inventory'])
+        self.assertTrue(response.data['can_manage_sales'])
 
         response = self.client.patch(
             f"/api/employees/{response.data['id']}/",
@@ -1071,6 +1104,24 @@ class EmployeeApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertFalse(response.data['can_manage_employee_directory'])
+
+        response = self.client.patch(
+            f"/api/employees/{response.data['id']}/",
+            {'can_manage_inventory': False},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['can_manage_inventory'])
+
+        response = self.client.patch(
+            f"/api/employees/{response.data['id']}/",
+            {'can_manage_sales': False},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['can_manage_sales'])
 
     def test_directory_manager_can_manage_non_admins_only(self):
         manager = User.objects.create_user(
@@ -1210,6 +1261,37 @@ class EmployeeApiTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(User.objects.filter(username='managed-directory-access').exists())
 
+        response = self.client.post(
+            '/api/employees/create/',
+            {
+                **self.registration_data,
+                'employee_id': 'EMP-INVENTORY-ACCESS',
+                'username': 'managed-inventory-access',
+                'role': 'employee',
+                'can_manage_inventory': 'true',
+                'can_manage_sales': 'true',
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username='managed-inventory-access').exists())
+
+        response = self.client.post(
+            '/api/employees/create/',
+            {
+                **self.registration_data,
+                'employee_id': 'EMP-SALES-ACCESS',
+                'username': 'managed-sales-access',
+                'role': 'employee',
+                'can_manage_sales': 'true',
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username='managed-sales-access').exists())
+
     def test_regular_employee_cannot_create_accounts(self):
         self.client.post(
             '/api/employees/register/',
@@ -1226,3 +1308,235 @@ class EmployeeApiTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+
+class InventoryApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.location = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+            name='Head Office',
+        )
+        self.admin = User.objects.create_superuser(
+            username='inventory-admin',
+            email='inventory-admin@example.com',
+            password='Correct-Horse-Battery-27!',
+        )
+        self.employees = []
+        for employee_id, username, full_name in (
+            ('EMP-INV-001', 'inventory-employee-one', 'Taylor One'),
+            ('EMP-INV-002', 'inventory-employee-two', 'Taylor Two'),
+        ):
+            user = User.objects.create_user(username=username, password='secret')
+            self.employees.append(EmployeeProfile.objects.create(
+                user=user,
+                employee_id=employee_id,
+                full_name=full_name,
+                designation='Employee',
+                role=EmployeeProfile.Role.EMPLOYEE,
+                date_of_birth=date(1995, 1, 1),
+                phone_number='5551234567',
+            ))
+        self.item_data = {
+            'purchase_date': '2025-02-14',
+            'office_location_id': self.location.pk,
+            'item_type': 'laptop',
+            'charger_status': 'with_charger',
+            'amount': '1299.50',
+            'model_number': 'ThinkPad X1',
+            'serial_number': 'SN-001',
+            'assigned_employee_ids': [employee.pk for employee in self.employees],
+        }
+
+    def test_inventory_requires_inventory_management_access(self):
+        self.assertEqual(self.client.get('/api/inventory-items/').status_code, 401)
+
+        employee_user = self.employees[0].user
+        self.client.force_authenticate(employee_user)
+        self.assertEqual(self.client.get('/api/inventory-items/').status_code, 403)
+        self.assertEqual(self.client.get('/api/inventory-assignees/').status_code, 403)
+
+    def test_inventory_manager_can_manage_inventory_without_employee_directory_access(self):
+        manager_user = User.objects.create_user(
+            username='inventory-manager',
+            password='Correct-Horse-Battery-27!',
+        )
+        manager_profile = EmployeeProfile.objects.create(
+            user=manager_user,
+            employee_id='MGR-INV-001',
+            full_name='Inventory Manager',
+            designation='Office Manager',
+            role=EmployeeProfile.Role.MANAGER,
+            can_manage_inventory=True,
+            date_of_birth=date(1990, 1, 1),
+            phone_number='5557654321',
+        )
+        self.client.force_authenticate(manager_user)
+
+        self.assertEqual(self.client.get('/api/employees/').status_code, 403)
+        self.assertEqual(
+            self.client.get('/api/employees/?status=disabled').status_code,
+            403,
+        )
+        assignees_response = self.client.get('/api/inventory-assignees/')
+        self.assertEqual(assignees_response.status_code, 200)
+        self.assertEqual(
+            {assignee['id'] for assignee in assignees_response.data},
+            {employee.pk for employee in self.employees} | {manager_profile.pk},
+        )
+        create_response = self.client.post(
+            '/api/inventory-items/',
+            self.item_data,
+            format='json',
+        )
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+
+    def test_admin_can_create_and_list_item_with_multiple_assignees(self):
+        self.client.force_authenticate(self.admin)
+
+        create_response = self.client.post(
+            '/api/inventory-items/',
+            self.item_data,
+            format='json',
+        )
+
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        self.assertEqual(create_response.data['index_no'], 1)
+        self.assertEqual(create_response.data['charger_status'], 'with_charger')
+        self.assertEqual(create_response.data['office_location'], 'Head Office')
+        self.assertEqual(create_response.data['amount'], '1299.50')
+        self.assertEqual(
+            {person['id'] for person in create_response.data['assigned_to']},
+            {employee.pk for employee in self.employees},
+        )
+        item = InventoryItem.objects.get(pk=1)
+        self.assertEqual(item.assigned_to.count(), 2)
+
+        list_response = self.client.get('/api/inventory-items/')
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(len(list_response.data), 1)
+
+    def test_inventory_index_increments_and_invalid_location_is_rejected(self):
+        self.client.force_authenticate(self.admin)
+        first_response = self.client.post(
+            '/api/inventory-items/',
+            self.item_data,
+            format='json',
+        )
+        self.assertEqual(first_response.status_code, 201, first_response.data)
+        self.assertEqual(first_response.data['index_no'], 1)
+
+        second_response = self.client.post(
+            '/api/inventory-items/',
+            {**self.item_data, 'serial_number': 'SN-002'},
+            format='json',
+        )
+        self.assertEqual(second_response.status_code, 201, second_response.data)
+        self.assertEqual(second_response.data['index_no'], 2)
+
+        department = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.DEPARTMENT,
+            name='People',
+        )
+        invalid_location_response = self.client.post(
+            '/api/inventory-items/',
+            {**self.item_data, 'office_location_id': department.pk},
+            format='json',
+        )
+        self.assertEqual(invalid_location_response.status_code, 400)
+
+    def test_inventory_item_can_be_updated_and_deleted(self):
+        self.client.force_authenticate(self.admin)
+        create_response = self.client.post(
+            '/api/inventory-items/',
+            self.item_data,
+            format='json',
+        )
+        self.assertEqual(create_response.status_code, 201, create_response.data)
+        item_url = f"/api/inventory-items/{create_response.data['id']}/"
+
+        update_response = self.client.patch(
+            item_url,
+            {
+                'item_type': 'mobile_phone',
+                'charger_status': 'without_charger',
+                'amount': '499.00',
+                'office_location_id': self.location.pk,
+                'assigned_employee_ids': [self.employees[1].pk],
+            },
+            format='json',
+        )
+
+        self.assertEqual(update_response.status_code, 200, update_response.data)
+        self.assertEqual(update_response.data['item_type'], 'mobile_phone')
+        self.assertEqual(update_response.data['charger_status'], 'without_charger')
+        self.assertEqual(update_response.data['amount'], '499.00')
+        self.assertEqual(
+            [employee['id'] for employee in update_response.data['assigned_to']],
+            [self.employees[1].pk],
+        )
+
+        delete_response = self.client.delete(item_url)
+        self.assertEqual(delete_response.status_code, 204)
+        self.assertFalse(InventoryItem.objects.filter(pk=create_response.data['id']).exists())
+
+    def test_inventory_item_type_can_be_added_and_must_be_configured(self):
+        self.client.force_authenticate(self.admin)
+        item_type_response = self.client.post(
+            '/api/organization-options/',
+            {'category': 'item_type', 'name': 'Tablet'},
+            format='json',
+        )
+        self.assertEqual(item_type_response.status_code, 201, item_type_response.data)
+        options_response = self.client.get('/api/organization-options/')
+        self.assertEqual(
+            {option['name'] for option in options_response.data['item_types']},
+            {'laptop', 'mobile_phone', 'Tablet'},
+        )
+
+        item_response = self.client.post(
+            '/api/inventory-items/',
+            {**self.item_data, 'item_type': 'Tablet'},
+            format='json',
+        )
+        self.assertEqual(item_response.status_code, 201, item_response.data)
+        self.assertEqual(item_response.data['item_type'], 'Tablet')
+        self.assertEqual(item_response.data['amount'], '1299.50')
+        protected_delete_response = self.client.delete(
+            f"/api/organization-options/{item_type_response.data['id']}/"
+        )
+        self.assertEqual(protected_delete_response.status_code, 403)
+
+        invalid_item_response = self.client.post(
+            '/api/inventory-items/',
+            {**self.item_data, 'item_type': 'Smart watch'},
+            format='json',
+        )
+        self.assertEqual(invalid_item_response.status_code, 400)
+        invalid_amount_response = self.client.post(
+            '/api/inventory-items/',
+            {**self.item_data, 'amount': '-1.00'},
+            format='json',
+        )
+        self.assertEqual(invalid_amount_response.status_code, 400)
+
+    def test_inventory_item_can_be_created_without_charger_selection(self):
+        self.client.force_authenticate(self.admin)
+        item_response = self.client.post(
+            '/api/inventory-items/',
+            {
+                key: value
+                for key, value in self.item_data.items()
+                if key != 'charger_status'
+            },
+            format='json',
+        )
+
+        self.assertEqual(item_response.status_code, 201, item_response.data)
+        self.assertEqual(item_response.data['charger_status'], '')
+        missing_amount_response = self.client.post(
+            '/api/inventory-items/',
+            {key: value for key, value in self.item_data.items() if key != 'amount'},
+            format='json',
+        )
+        self.assertEqual(missing_amount_response.status_code, 400)

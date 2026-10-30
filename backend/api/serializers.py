@@ -7,7 +7,12 @@ from django.core.validators import RegexValidator
 from django.db import transaction
 from rest_framework import serializers
 
-from .models import EmployeeManagementEvent, EmployeeProfile, OrganizationOption
+from .models import (
+    EmployeeManagementEvent,
+    EmployeeProfile,
+    InventoryItem,
+    OrganizationOption,
+)
 
 User = get_user_model()
 
@@ -23,6 +28,80 @@ class OrganizationOptionSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrganizationOption
         fields = ('id', 'category', 'name')
+
+
+class InventoryItemSerializer(serializers.ModelSerializer):
+    index_no = serializers.IntegerField(source='id', read_only=True)
+    item_type = serializers.CharField(max_length=100)
+    amount = serializers.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        min_value=0,
+        required=True,
+    )
+    office_location_id = serializers.PrimaryKeyRelatedField(
+        source='office_location',
+        queryset=OrganizationOption.objects.filter(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+        ),
+    )
+    office_location = serializers.CharField(source='office_location.name', read_only=True)
+    assigned_employee_ids = serializers.PrimaryKeyRelatedField(
+        source='assigned_to',
+        queryset=EmployeeProfile.objects.filter(
+            user__is_active=True,
+            deleted_at__isnull=True,
+        ),
+        many=True,
+        required=False,
+        write_only=True,
+    )
+    assigned_to = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InventoryItem
+        fields = (
+            'id',
+            'index_no',
+            'purchase_date',
+            'office_location_id',
+            'office_location',
+            'item_type',
+            'charger_status',
+            'amount',
+            'model_number',
+            'serial_number',
+            'assigned_employee_ids',
+            'assigned_to',
+            'created_at',
+            'updated_at',
+        )
+        read_only_fields = ('id', 'index_no', 'created_at', 'updated_at')
+
+    def validate_purchase_date(self, value):
+        if value > date.today():
+            raise serializers.ValidationError('Date of purchase cannot be in the future.')
+        return value
+
+    def validate_item_type(self, value):
+        value = ' '.join(value.split())
+        option = OrganizationOption.objects.filter(
+            category=OrganizationOption.Category.ITEM_TYPE,
+            name__iexact=value,
+        ).first()
+        if not option:
+            raise serializers.ValidationError('Choose an item type from the available options.')
+        return option.name
+
+    def get_assigned_to(self, item):
+        return [
+            {
+                'id': employee.id,
+                'employee_id': employee.employee_id,
+                'full_name': employee.full_name,
+            }
+            for employee in item.assigned_to.all()
+        ]
 
 
 class EmployeeManagementEventSerializer(serializers.ModelSerializer):
@@ -73,6 +152,8 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
             'department_id',
             'role',
             'can_manage_employee_directory',
+            'can_manage_inventory',
+            'can_manage_sales',
             'date_of_birth',
             'age',
             'phone_number',
@@ -205,6 +286,8 @@ class ManagedEmployeeUpdateSerializer(serializers.ModelSerializer):
             'department_id',
             'role',
             'can_manage_employee_directory',
+            'can_manage_inventory',
+            'can_manage_sales',
             'date_of_birth',
             'phone_number',
             'additional_contact_number',
@@ -246,6 +329,8 @@ class ManagedEmployeeUpdateSerializer(serializers.ModelSerializer):
                 pass
         if not is_administrator:
             self.fields['can_manage_employee_directory'].read_only = True
+            self.fields['can_manage_inventory'].read_only = True
+            self.fields['can_manage_sales'].read_only = True
 
     def validate_date_of_birth(self, value):
         if value >= date.today():
@@ -400,6 +485,16 @@ class EmployeeCreationSerializer(serializers.Serializer):
     )
     role = serializers.ChoiceField(choices=EmployeeProfile.Role.choices)
     can_manage_employee_directory = serializers.BooleanField(
+        required=False,
+        default=False,
+        write_only=True,
+    )
+    can_manage_inventory = serializers.BooleanField(
+        required=False,
+        default=False,
+        write_only=True,
+    )
+    can_manage_sales = serializers.BooleanField(
         required=False,
         default=False,
         write_only=True,
@@ -601,6 +696,8 @@ class EmployeeCreationSerializer(serializers.Serializer):
             'can_manage_employee_directory',
             False,
         )
+        can_manage_inventory = validated_data.pop('can_manage_inventory', False)
+        can_manage_sales = validated_data.pop('can_manage_sales', False)
         first_name, _, last_name = full_name.partition(' ')
 
         user = User.objects.create_user(
@@ -615,6 +712,8 @@ class EmployeeCreationSerializer(serializers.Serializer):
             full_name=full_name,
             role=role,
             can_manage_employee_directory=can_manage_employee_directory,
+            can_manage_inventory=can_manage_inventory,
+            can_manage_sales=can_manage_sales,
             profile_picture=profile_picture,
             **validated_data,
         )
@@ -634,6 +733,16 @@ class EmployeeRegistrationSerializer(EmployeeCreationSerializer):
                 'can_manage_employee_directory': (
                     'Only administrators can grant employee management access.'
                 ),
+            })
+        if attrs.get('can_manage_inventory'):
+            raise serializers.ValidationError({
+                'can_manage_inventory': (
+                    'Only administrators can grant inventory management access.'
+                ),
+            })
+        if attrs.get('can_manage_sales'):
+            raise serializers.ValidationError({
+                'can_manage_sales': 'Only administrators can grant sales management access.',
             })
         if attrs['role'] != EmployeeProfile.Role.EMPLOYEE:
             raise serializers.ValidationError(
@@ -655,6 +764,12 @@ class OrganizationOptionCreateSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError('Enter an option name.')
         category = self.initial_data.get('category')
+        if category not in OrganizationOption.Category.values:
+            raise serializers.ValidationError('Choose a valid option type.')
+        if category == OrganizationOption.Category.SALES_PLAN:
+            raise serializers.ValidationError(
+                'Create sales plans using the sales plan management endpoint.'
+            )
         if OrganizationOption.objects.filter(
             category=category,
             name__iexact=value,

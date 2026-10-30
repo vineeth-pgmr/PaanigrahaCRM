@@ -1,7 +1,7 @@
 # Paanigraha CRM
 
 A Django REST API and React + Material UI employee directory with JWT
-authentication and profile-photo uploads.
+authentication, profile-photo uploads, inventory management, and sales entry.
 
 ## Backend
 
@@ -18,7 +18,7 @@ Create the initial administrator securely with Django's interactive prompt:
 python manage.py createsuperuser
 ```
 
-Use `/admin` in the web app for that account. Team members use `/` or
+Use `/pgadmin` in the web app for that account. Team members use `/` or
 `/login`; administrator and team-member sign-in are separate pages.
 
 Start the API server after creating the administrator:
@@ -67,9 +67,10 @@ Set `VITE_API_URL` if the API is hosted somewhere other than
   when their refresh token expires, with no logout timestamp. This records
   login activity from deployment onward; earlier sessions are not reconstructed.
 - `GET /api/auth/me/` returns the authenticated user's role and account details.
-- `GET /api/organization-options/` returns office locations and departments to
-  authenticated users. Administrators can `POST` an option using category
-  `office_location` or `department`, and `DELETE
+- `GET /api/organization-options/` returns office locations, departments, and
+  inventory item types to authenticated users.
+  Administrators can `POST` an option using category `office_location`,
+  `department`, or `item_type`, and `DELETE
   /api/organization-options/<id>/` to remove an unused option.
 - `POST /api/employees/create/` creates a user and requires
   `Authorization: Bearer <access-token>`. Administrators can create
@@ -118,5 +119,15 @@ remain administrator-only. Employee activity is available separately to
 administrators and records employee creation, login enabling/disabling,
 restoration, and deletion.
 
+Administrators can separately grant Inventory Mgmt and Sales access to
+employees. Sales entries are available at `GET`/`POST /api/sales/` and
+`GET`/`PATCH`/`DELETE /api/sales/<id>/`; use `GET /api/sales-assignees/` to
+populate the CRE selector. Administrators manage plans using `GET`/`POST
+/api/sales-plans/` and `PATCH`/`DELETE /api/sales-plans/<id>/`. Plans include a
+name, INR amount, and duration in days. Sales entry amount and expiry date are
+filled from the chosen plan and sale date; plan entries already in use cannot
+be deleted. Payment status defaults to Paid.
+
 Run `python manage.py migrate` after updating the backend. Administrators can
-manage the office-location and department choices from the employee directory.
+manage office-location, department, and item-type choices from the
+organization-options dialog, and sales plans from the Sales section.

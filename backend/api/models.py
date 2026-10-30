@@ -8,6 +8,8 @@ class OrganizationOption(models.Model):
     class Category(models.TextChoices):
         OFFICE_LOCATION = 'office_location', 'Office location'
         DEPARTMENT = 'department', 'Department'
+        ITEM_TYPE = 'item_type', 'Inventory item type'
+        SALES_PLAN = 'sales_plan', 'Sales plan'
 
     category = models.CharField(max_length=20, choices=Category.choices)
     name = models.CharField(max_length=100)
@@ -65,6 +67,8 @@ class EmployeeProfile(models.Model):
     )
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.EMPLOYEE)
     can_manage_employee_directory = models.BooleanField(default=False)
+    can_manage_inventory = models.BooleanField(default=False)
+    can_manage_sales = models.BooleanField(default=False)
     date_of_birth = models.DateField()
     phone_number = models.CharField(max_length=20)
     additional_contact_number = models.CharField(max_length=20, blank=True)
@@ -168,3 +172,44 @@ class LoginSession(models.Model):
             models.Index(fields=('login_at',)),
             models.Index(fields=('user', 'logout_at')),
         ]
+
+
+class InventoryItem(models.Model):
+    class ChargerStatus(models.TextChoices):
+        WITH_CHARGER = 'with_charger', 'With charger'
+        WITHOUT_CHARGER = 'without_charger', 'Without charger'
+
+    purchase_date = models.DateField()
+    office_location = models.ForeignKey(
+        OrganizationOption,
+        on_delete=models.PROTECT,
+        related_name='inventory_items',
+        limit_choices_to={'category': OrganizationOption.Category.OFFICE_LOCATION},
+    )
+    item_type = models.CharField(max_length=100)
+    charger_status = models.CharField(
+        max_length=20,
+        choices=ChargerStatus.choices,
+        blank=True,
+        default='',
+    )
+    amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+    )
+    model_number = models.CharField(max_length=100)
+    serial_number = models.CharField(max_length=100)
+    assigned_to = models.ManyToManyField(
+        EmployeeProfile,
+        blank=True,
+        related_name='inventory_items',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('id',)
+
+    def __str__(self):
+        return f'{self.pk} · {self.get_item_type_display()}'

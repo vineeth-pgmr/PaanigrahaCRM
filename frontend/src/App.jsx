@@ -22,10 +22,11 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
+  TextField as MuiTextField,
   Typography,
 } from '@mui/material'
 import AddAPhotoOutlinedIcon from '@mui/icons-material/AddAPhotoOutlined'
+import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
@@ -37,6 +38,7 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import Groups2OutlinedIcon from '@mui/icons-material/Groups2Outlined'
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined'
 import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined'
 import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
@@ -44,6 +46,7 @@ import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
 import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined'
 import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import './App.css'
 
@@ -51,11 +54,39 @@ const API_URL = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api')
   .replace(/\/$/, '')
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const TODAY = new Date().toISOString().slice(0, 10)
+const calculatePlanExpiry = (saleDate, durationDays) => {
+  if (!saleDate || !durationDays) return ''
+  const expiry = new Date(`${saleDate}T00:00:00Z`)
+  expiry.setUTCDate(expiry.getUTCDate() + Number(durationDays))
+  return expiry.toISOString().slice(0, 10)
+}
 const ROLE_LABELS = {
   admin: 'Administrator',
   manager: 'Manager',
   team_leader: 'Team leader',
   employee: 'Employee',
+}
+
+function TextField({
+  InputProps,
+  InputLabelProps,
+  SelectProps,
+  inputProps,
+  slotProps,
+  ...props
+}) {
+  return (
+    <MuiTextField
+      {...props}
+      slotProps={{
+        ...slotProps,
+        input: { ...InputProps, ...slotProps?.input },
+        inputLabel: { ...InputLabelProps, ...slotProps?.inputLabel },
+        htmlInput: { ...inputProps, ...slotProps?.htmlInput },
+        select: { ...SelectProps, ...slotProps?.select },
+      }}
+    />
+  )
 }
 
 function calculateAge(dateOfBirth) {
@@ -154,11 +185,28 @@ async function authenticatedFetch(url, options, { onTokenRefreshed, onSessionExp
 }
 
 function App() {
-  const isAdminLogin = window.location.pathname === '/admin'
+  const isAdminLogin = window.location.pathname === '/pgadmin'
     || window.location.pathname === '/admin-login'
   const [token, setToken] = useState(() => sessionStorage.getItem('employeeAccess'))
   const [currentEmployee, setCurrentEmployee] = useState(getStoredEmployee)
   const [employees, setEmployees] = useState([])
+  const [inventoryItems, setInventoryItems] = useState([])
+  const [salesEntries, setSalesEntries] = useState([])
+  const [salesEmployees, setSalesEmployees] = useState([])
+  const [salesPlans, setSalesPlans] = useState([])
+  const [salesLoading, setSalesLoading] = useState(true)
+  const [salesCreateOpen, setSalesCreateOpen] = useState(false)
+  const [salesPlanDialogOpen, setSalesPlanDialogOpen] = useState(false)
+  const [salesPlanBeingEdited, setSalesPlanBeingEdited] = useState(null)
+  const [salesPlanBeingDeleted, setSalesPlanBeingDeleted] = useState(null)
+  const [salesSaleDate, setSalesSaleDate] = useState(TODAY)
+  const [salesSelectedPlanId, setSalesSelectedPlanId] = useState('')
+  const [inventoryLoading, setInventoryLoading] = useState(true)
+  const [inventoryCreateOpen, setInventoryCreateOpen] = useState(false)
+  const [inventoryItemBeingEdited, setInventoryItemBeingEdited] = useState(null)
+  const [inventoryItemBeingDeleted, setInventoryItemBeingDeleted] = useState(null)
+  const [inventoryAssignedEmployeeIds, setInventoryAssignedEmployeeIds] = useState([])
+  const [inventoryChargerStatus, setInventoryChargerStatus] = useState('')
   const [disabledEmployees, setDisabledEmployees] = useState([])
   const [deletedEmployees, setDeletedEmployees] = useState([])
   const [officeLocationFilter, setOfficeLocationFilter] = useState('')
@@ -175,6 +223,7 @@ function App() {
   const [organizationOptions, setOrganizationOptions] = useState({
     office_locations: [],
     departments: [],
+    item_types: [],
   })
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [activeWorkspaceSection, setActiveWorkspaceSection] = useState('dashboard')
@@ -205,7 +254,7 @@ function App() {
 
   useEffect(() => {
     if (window.location.pathname === '/admin-login') {
-      window.history.replaceState(null, '', `/admin${window.location.search}${window.location.hash}`)
+      window.history.replaceState(null, '', `/pgadmin${window.location.search}${window.location.hash}`)
     }
   }, [])
 
@@ -230,12 +279,39 @@ function App() {
           sessionStorage.setItem('employeeProfile', JSON.stringify(employee))
           setCurrentEmployee(employee)
           if (
+            employee.can_manage_inventory
+            && employee.role !== 'admin'
+            && !employee.can_manage_employee_directory
+            && !employee.can_manage_sales
+          ) {
+            setActiveWorkspaceSection('inventory')
+          }
+          if (
+            employee.can_manage_sales
+            && employee.role !== 'admin'
+            && !employee.can_manage_employee_directory
+            && !employee.can_manage_inventory
+          ) {
+            setActiveWorkspaceSection('sales')
+          }
+          if (
             employee.role === 'admin'
             || employee.can_manage_employee_directory
           ) {
             return apiFetch(`${API_URL}/employees/`, {
               headers: { Authorization: `Bearer ${token}` },
             }).then(async (response) => {
+              const data = await response.json()
+              if (!response.ok) {
+                const error = new Error(getErrorMessage(data))
+                error.status = response.status
+                throw error
+              }
+              if (!cancelled) setEmployees(data)
+            })
+          }
+          if (employee.can_manage_inventory) {
+            return apiFetch(`${API_URL}/inventory-assignees/`).then(async (response) => {
               const data = await response.json()
               if (!response.ok) {
                 const error = new Error(getErrorMessage(data))
@@ -340,19 +416,124 @@ function App() {
     setCurrentEmployee(null)
     setToken(null)
     setEmployees([])
+    setInventoryItems([])
+    setInventoryLoading(false)
+    setInventoryCreateOpen(false)
+    setInventoryItemBeingEdited(null)
+    setInventoryItemBeingDeleted(null)
+    setInventoryAssignedEmployeeIds([])
     setDisabledEmployees([])
     setDeletedEmployees([])
     setLoginHistory([])
     setLoginHistoryLoading(false)
     setEmployeeActivity([])
     setEmployeeActivityLoading(false)
-    setOrganizationOptions({ office_locations: [], departments: [] })
+    setOrganizationOptions({
+      office_locations: [],
+      departments: [],
+      item_types: [],
+    })
+    setSalesEntries([])
+    setSalesEmployees([])
+    setSalesPlans([])
+    setSalesLoading(false)
+    setSalesCreateOpen(false)
+    setSalesPlanDialogOpen(false)
+    setSalesPlanBeingEdited(null)
+    setSalesPlanBeingDeleted(null)
+    setSalesSaleDate(TODAY)
+    setSalesSelectedPlanId('')
   }
 
   const apiFetch = (url, options) => authenticatedFetch(url, options, {
     onTokenRefreshed: setToken,
     onSessionExpired: clearSession,
   })
+
+  useEffect(() => {
+    if (
+      !token
+      || (
+        currentEmployee?.role !== 'admin'
+        && !currentEmployee?.can_manage_employee_directory
+        && !currentEmployee?.can_manage_inventory
+      )
+    ) return undefined
+    let cancelled = false
+    apiFetch(`${API_URL}/inventory-items/`)
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) throw new Error(getErrorMessage(data))
+        return data
+      })
+      .then((data) => {
+        if (!cancelled) setInventoryItems(data)
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setNotice({
+            open: true,
+            message: error.message || 'Unable to load inventory.',
+            severity: 'error',
+          })
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setInventoryLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    token,
+    currentEmployee?.role,
+    currentEmployee?.can_manage_employee_directory,
+    currentEmployee?.can_manage_inventory,
+  ])
+
+  useEffect(() => {
+    if (
+      !token
+      || (
+        currentEmployee?.role !== 'admin'
+        && !currentEmployee?.can_manage_sales
+      )
+    ) return undefined
+    let cancelled = false
+    Promise.all([
+      apiFetch(`${API_URL}/sales/`),
+      apiFetch(`${API_URL}/sales-assignees/`),
+      apiFetch(`${API_URL}/sales-plans/`),
+    ])
+      .then(async ([salesResponse, employeesResponse, plansResponse]) => {
+        const salesData = await salesResponse.json()
+        const employeesData = await employeesResponse.json()
+        const plansData = await plansResponse.json()
+        if (!salesResponse.ok) throw new Error(getErrorMessage(salesData))
+        if (!employeesResponse.ok) throw new Error(getErrorMessage(employeesData))
+        if (!plansResponse.ok) throw new Error(getErrorMessage(plansData))
+        if (!cancelled) {
+          setSalesEntries(salesData)
+          setSalesEmployees(employeesData)
+          setSalesPlans(plansData)
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setNotice({
+            open: true,
+            message: error.message || 'Unable to load sales records.',
+            severity: 'error',
+          })
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSalesLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token, currentEmployee?.role, currentEmployee?.can_manage_sales])
 
   useEffect(() => {
     if (
@@ -537,6 +718,8 @@ function App() {
     const data = Object.fromEntries(new FormData(event.currentTarget))
     if (isAdministrator && employeeBeingEdited) {
       data.can_manage_employee_directory = employeeBeingEdited.can_manage_employee_directory
+      data.can_manage_inventory = employeeBeingEdited.can_manage_inventory
+      data.can_manage_sales = employeeBeingEdited.can_manage_sales
     }
     if (data.office_location_id === '') data.office_location_id = null
     if (data.department_id === '') data.department_id = null
@@ -723,11 +906,15 @@ function App() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } else {
       document.getElementById(
-        section === 'login-history'
-          ? 'login-history'
-          : section === 'employee-activity'
-            ? 'employee-activity'
-            : 'employees-directory',
+        section === 'inventory'
+          ? 'inventory-management'
+          : section === 'sales'
+            ? 'sales-management'
+            : section === 'login-history'
+              ? 'login-history'
+              : section === 'employee-activity'
+                ? 'employee-activity'
+                : 'employees-directory',
       )?.scrollIntoView({
         behavior: 'smooth',
         block: 'start',
@@ -775,6 +962,17 @@ function App() {
     } finally {
       setLoading(false)
     }
+
+  }
+
+  const openManageItemTypes = () => {
+    setOptionCategory('item_type')
+    setOrganizationOptionsOpen(true)
+  }
+
+  const openManageSalesPlans = () => {
+    setSalesPlanBeingEdited(null)
+    setSalesPlanDialogOpen(true)
   }
 
   const handleDeleteOrganizationOption = async (option) => {
@@ -797,11 +995,183 @@ function App() {
     }
   }
 
+  const handleCreateInventoryItem = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    const item = Object.fromEntries(formData)
+    item.assigned_employee_ids = inventoryAssignedEmployeeIds
+    item.charger_status = inventoryChargerStatus
+    const isEditing = Boolean(inventoryItemBeingEdited)
+    const endpoint = isEditing
+      ? `${API_URL}/inventory-items/${inventoryItemBeingEdited.id}/`
+      : `${API_URL}/inventory-items/`
+    setLoading(true)
+    try {
+      const response = await apiFetch(endpoint, {
+        method: isEditing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      setInventoryItems((current) => isEditing
+        ? current.map((currentItem) => (
+          currentItem.id === data.id ? data : currentItem
+        ))
+        : [...current, data])
+      setInventoryCreateOpen(false)
+      setInventoryItemBeingEdited(null)
+      setInventoryAssignedEmployeeIds([])
+      setInventoryChargerStatus('')
+      form.reset()
+      showNotice(isEditing
+        ? `Inventory item ${data.index_no} updated.`
+        : `${data.index_no} added to inventory.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to save this inventory item.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCreateSalesEntry = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const entry = Object.fromEntries(new FormData(form))
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/sales/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(entry),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      setSalesEntries((current) => [data, ...current])
+      setSalesCreateOpen(false)
+      form.reset()
+      showNotice(`Sales entry ${data.sl_no} saved.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to save this sales entry.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSaveSalesPlan = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const planData = Object.fromEntries(new FormData(form))
+    const editing = Boolean(salesPlanBeingEdited)
+    const endpoint = editing
+      ? `${API_URL}/sales-plans/${salesPlanBeingEdited.id}/`
+      : `${API_URL}/sales-plans/`
+    setLoading(true)
+    try {
+      const response = await apiFetch(endpoint, {
+        method: editing ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(planData),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      setSalesPlans((current) => editing
+        ? current.map((plan) => (plan.id === data.id ? data : plan))
+        : [...current, data].sort((left, right) => left.name.localeCompare(right.name)))
+      if (!editing) setSalesSelectedPlanId(String(data.id))
+      setSalesPlanBeingEdited(null)
+      form.reset()
+      showNotice(editing ? 'Sales plan updated.' : 'Sales plan added.')
+    } catch (error) {
+      showNotice(error.message || 'Unable to save this sales plan.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDeleteSalesPlan = async (plan) => {
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/sales-plans/${plan.id}/`, {
+        method: 'DELETE',
+      })
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(getErrorMessage(data))
+      }
+      setSalesPlans((current) => current.filter((item) => item.id !== plan.id))
+      if (String(plan.id) === String(salesSelectedPlanId)) {
+        setSalesSelectedPlanId('')
+      }
+      setSalesPlanBeingEdited((current) => (
+        current?.id === plan.id ? null : current
+      ))
+      setSalesPlanBeingDeleted(null)
+      showNotice(`${plan.name} plan removed.`)
+    } catch (error) {
+      showNotice(error.message || 'Unable to remove this sales plan.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openInventoryCreate = () => {
+    setInventoryItemBeingEdited(null)
+    setInventoryAssignedEmployeeIds([])
+    setInventoryChargerStatus('')
+    setInventoryCreateOpen(true)
+  }
+
+  const openInventoryEdit = (item) => {
+    setInventoryItemBeingEdited(item)
+    setInventoryAssignedEmployeeIds(item.assigned_to.map((employee) => employee.id))
+    setInventoryChargerStatus(item.charger_status || '')
+    setInventoryCreateOpen(true)
+  }
+
+  const handleDeleteInventoryItem = async () => {
+    if (!inventoryItemBeingDeleted) return
+    setLoading(true)
+    try {
+      const response = await apiFetch(
+        `${API_URL}/inventory-items/${inventoryItemBeingDeleted.id}/`,
+        { method: 'DELETE' },
+      )
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(getErrorMessage(data))
+      }
+      setInventoryItems((current) => current.filter(
+        (item) => item.id !== inventoryItemBeingDeleted.id,
+      ))
+      showNotice(`Inventory item ${inventoryItemBeingDeleted.index_no} deleted.`)
+      setInventoryItemBeingDeleted(null)
+    } catch (error) {
+      showNotice(error.message || 'Unable to delete this inventory item.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const allowedRoles = currentEmployee?.can_create_roles || []
   const canManageAccounts = allowedRoles.length > 0
   const isAdministrator = currentEmployee?.role === 'admin'
   const canManageEmployeeDirectory = Boolean(
     isAdministrator || currentEmployee?.can_manage_employee_directory,
+  )
+  const canManageInventory = Boolean(
+    isAdministrator || currentEmployee?.can_manage_inventory,
+  )
+  const canManageSales = Boolean(
+    isAdministrator || currentEmployee?.can_manage_sales,
+  )
+  const selectedSalesPlan = salesPlans.find(
+    (plan) => String(plan.id) === String(salesSelectedPlanId),
+  )
+  const salesPlanExpiryDate = calculatePlanExpiry(
+    salesSaleDate,
+    selectedSalesPlan?.duration_days,
   )
   const profileName = currentEmployee?.full_name
     || currentEmployee?.username
@@ -845,6 +1215,32 @@ function App() {
     currency: 'INR',
     maximumFractionDigits: 2,
   }).format(amount)
+  const inventorySummaryCards = [
+    { label: 'Total devices', items: inventoryItems },
+    {
+      label: 'Kozhikode',
+      items: inventoryItems.filter((item) => (
+        item.office_location.toLocaleLowerCase().includes('kozhikode')
+      )),
+    },
+    {
+      label: 'Vatakara',
+      items: inventoryItems.filter((item) => (
+        item.office_location.toLocaleLowerCase().includes('vatakara')
+      )),
+    },
+  ]
+  const inventoryItemTypeLabel = (itemType) => (
+    itemType === 'mobile_phone'
+      ? 'Mobile phone'
+      : itemType === 'laptop'
+        ? 'Laptop'
+        : itemType
+  )
+  const inventoryItemTypeBreakdown = (items) => organizationOptions.item_types.map((type) => ({
+    name: inventoryItemTypeLabel(type.name),
+    count: items.filter((item) => item.item_type === type.name).length,
+  }))
   const isAllEmployeesDirectory = (
     activeWorkspaceSection === 'employees' || activeWorkspaceSection === 'dashboard'
   )
@@ -894,7 +1290,7 @@ function App() {
           </IconButton>
         )}
         <a
-          className={`brand${token && canManageEmployeeDirectory ? ' brand-with-employee-menu' : ''}`}
+          className={`brand${token && (canManageEmployeeDirectory || canManageInventory || canManageSales) ? ' brand-with-employee-menu' : ''}`}
           href="/"
           aria-label="Paanigraha CRM home"
         >
@@ -908,41 +1304,64 @@ function App() {
           )}
           <span>Paanigraha CRM</span>
         </a>
-        {token && canManageEmployeeDirectory && (
+        {token && (canManageEmployeeDirectory || canManageInventory || canManageSales) && (
           <Box className="navbar-employee-management-container">
-            <Button
-              className="navbar-employee-management"
-              aria-haspopup="menu"
-              aria-expanded={Boolean(employeeManagementMenuAnchor)}
-              onClick={(event) => setEmployeeManagementMenuAnchor(event.currentTarget)}
-              startIcon={<Groups2OutlinedIcon />}
-            >
-              Employee Mgmt
-            </Button>
-            <Menu
-              anchorEl={employeeManagementMenuAnchor}
-              open={Boolean(employeeManagementMenuAnchor)}
-              onClose={() => setEmployeeManagementMenuAnchor(null)}
-              anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-              transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-            >
-              {[
-                ['employees', 'All employees'],
-                ['disabled', 'Disabled users'],
-                ['deleted', 'Deleted Employees'],
-              ].map(([section, label]) => (
-                <MenuItem
-                  key={section}
-                  selected={activeWorkspaceSection === section}
-                  onClick={() => {
-                    setEmployeeManagementMenuAnchor(null)
-                    navigateWorkspace(section)
-                  }}
+            {canManageSales && (
+              <Button
+                className="navbar-employee-management navbar-accounts-management"
+                aria-label="Accounts management"
+                onClick={() => navigateWorkspace('sales')}
+              >
+                Accounts Mgmt
+              </Button>
+            )}
+            {canManageInventory && (
+              <Button
+                className="navbar-employee-management navbar-inventory-management"
+                aria-label="Inventory management"
+                onClick={() => navigateWorkspace('inventory')}
+                startIcon={<Inventory2OutlinedIcon />}
+              >
+                Inventory Mgmt
+              </Button>
+            )}
+            {canManageEmployeeDirectory && (
+              <>
+                <Button
+                  className="navbar-employee-management navbar-employee-directory-management"
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(employeeManagementMenuAnchor)}
+                  onClick={(event) => setEmployeeManagementMenuAnchor(event.currentTarget)}
+                  startIcon={<Groups2OutlinedIcon />}
                 >
-                  {label}
-                </MenuItem>
-              ))}
-            </Menu>
+                  Employee Mgmt
+                </Button>
+                <Menu
+                  anchorEl={employeeManagementMenuAnchor}
+                  open={Boolean(employeeManagementMenuAnchor)}
+                  onClose={() => setEmployeeManagementMenuAnchor(null)}
+                  anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+                  transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+                >
+                  {[
+                    ['employees', 'All employees'],
+                    ['disabled', 'Disabled users'],
+                    ['deleted', 'Deleted Employees'],
+                  ].map(([section, label]) => (
+                    <MenuItem
+                      key={section}
+                      selected={activeWorkspaceSection === section}
+                      onClick={() => {
+                        setEmployeeManagementMenuAnchor(null)
+                        navigateWorkspace(section)
+                      }}
+                    >
+                      {label}
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </>
+            )}
           </Box>
         )}
         {token ? (
@@ -1038,6 +1457,36 @@ function App() {
                 Create account
               </Button>
             )}
+            {canManageInventory && (
+              <>
+                <Typography className="sidebar-section-label sidebar-directory-label">
+                  ASSETS
+                </Typography>
+                <Button
+                  className={`sidebar-nav-item${activeWorkspaceSection === 'inventory' ? ' active' : ''}`}
+                  onClick={() => navigateWorkspace('inventory')}
+                  startIcon={<Inventory2OutlinedIcon />}
+                >
+                  Inventory management
+                  <span className="sidebar-count">{inventoryItems.length}</span>
+                </Button>
+              </>
+            )}
+            {canManageSales && (
+              <>
+                <Typography className="sidebar-section-label sidebar-directory-label">
+                  ACCOUNTS MGMT
+                </Typography>
+                <Button
+                  className={`sidebar-nav-item sidebar-nav-subitem${activeWorkspaceSection === 'sales' ? ' active' : ''}`}
+                  onClick={() => navigateWorkspace('sales')}
+                  startIcon={<ReceiptLongOutlinedIcon />}
+                >
+                  Sales
+                  <span className="sidebar-count">{salesEntries.length}</span>
+                </Button>
+              </>
+            )}
             {canManageEmployeeDirectory && (
               <>
                 <Typography className="sidebar-section-label sidebar-directory-label">
@@ -1098,39 +1547,41 @@ function App() {
       {token ? (
         <Box
           component="main"
-          className={`${canManageAccounts || canManageEmployeeDirectory ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}`}
+          className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}`}
         >
-          {(canManageAccounts || canManageEmployeeDirectory) && (
+          {(canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales) && (
             <Box className={`management-layout${canManageEmployeeDirectory ? ' admin-dashboard' : ''}`}>
-              <Box className="management-intro" id="dashboard">
-                <span className="auth-kicker">
-                  {currentEmployee?.role === 'admin' ? 'ADMINISTRATION' : 'TEAM MANAGEMENT'}
-                </span>
-                <Typography component="h1">
-                  Build a team<br />that <span>belongs.</span>
-                </Typography>
-                <Typography className="management-description">
-                  {canManageAccounts
-                    ? 'Create an account with the right role and make it easy for your team to get started.'
-                    : 'Browse employee records and manage account access from one place.'}
-                </Typography>
-                {canManageAccounts && (
-                  <Box className="management-role-note">
-                    <span className="role-note-icon"><Groups2OutlinedIcon /></span>
-                    <span>
-                      <b>{ROLE_LABELS[currentEmployee?.role] || 'Team manager'}</b>
-                      <small>
-                        {currentEmployee?.role === 'admin'
-                          ? 'You can create administrator, manager, team leader and employee accounts.'
-                          : 'You can create employee and team leader accounts.'}
-                      </small>
-                    </span>
-                  </Box>
-                )}
-              </Box>
+              {!['inventory', 'sales'].includes(activeWorkspaceSection) && (
+                <Box className="management-intro" id="dashboard">
+                  <span className="auth-kicker">
+                    {currentEmployee?.role === 'admin' ? 'ADMINISTRATION' : 'TEAM MANAGEMENT'}
+                  </span>
+                  <Typography component="h1">
+                    Build a team<br />that <span>belongs.</span>
+                  </Typography>
+                  <Typography className="management-description">
+                    {canManageAccounts
+                      ? 'Create an account with the right role and make it easy for your team to get started.'
+                      : 'Browse employee records and manage account access from one place.'}
+                  </Typography>
+                  {canManageAccounts && (
+                    <Box className="management-role-note">
+                      <span className="role-note-icon"><Groups2OutlinedIcon /></span>
+                      <span>
+                        <b>{ROLE_LABELS[currentEmployee?.role] || 'Team manager'}</b>
+                        <small>
+                          {currentEmployee?.role === 'admin'
+                            ? 'You can create administrator, manager, team leader and employee accounts.'
+                            : 'You can create employee and team leader accounts.'}
+                        </small>
+                      </span>
+                    </Box>
+                  )}
+                </Box>
+              )}
 
               {canManageAccounts
-                && !['login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
+                && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
                 <CreateFormContainer
                   {...(isAdministrator ? {
                     open: createEmployeeOpen,
@@ -1143,7 +1594,7 @@ function App() {
                   id="account-creation"
                 >
                 {isAdministrator
-                  && !['login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
+                  && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
                   <>
                     <DialogTitle id="create-account-dialog-title">
                       Create employee account
@@ -1458,6 +1909,32 @@ function App() {
                         label="Allow Employee Mgmt access"
                       />
                     )}
+                    {isAdministrator && (
+                      <FormControlLabel
+                        className="register-field-full employee-management-access-control"
+                        control={
+                          <Checkbox
+                            name="can_manage_inventory"
+                            value="true"
+                            color="primary"
+                          />
+                        }
+                        label="Allow Inventory Mgmt access"
+                      />
+                    )}
+                    {isAdministrator && (
+                      <FormControlLabel
+                        className="register-field-full employee-management-access-control"
+                        control={
+                          <Checkbox
+                            name="can_manage_sales"
+                            value="true"
+                            color="primary"
+                          />
+                        }
+                        label="Allow Sales access"
+                      />
+                    )}
                   </Box>
 
                   <Box className={`upload-box${imagePreview ? ' has-image' : ''}`}>
@@ -1496,6 +1973,690 @@ function App() {
                   </Button>
                 </Box>
                 </CreateFormContainer>
+              )}
+
+              {canManageInventory && activeWorkspaceSection === 'inventory' && (
+                <Box className="employee-table-card inventory-card" id="inventory-management">
+                  <Box className="employee-table-heading">
+                    <Box>
+                      <span className="auth-kicker">ASSET TRACKING</span>
+                      <Typography component="h2">Inventory management</Typography>
+                      <Typography>Track devices and the employees they are assigned to.</Typography>
+                    </Box>
+                    <Box className="employee-table-actions">
+                      <span className="employee-total">
+                        {inventoryItems.length} {inventoryItems.length === 1 ? 'item' : 'items'}
+                      </span>
+                      <Button
+                        variant="contained"
+                        startIcon={<Inventory2OutlinedIcon />}
+                        onClick={openInventoryCreate}
+                      >
+                        Add new item
+                      </Button>
+                    </Box>
+                  </Box>
+                  <Box className="inventory-summary-grid" aria-label="Inventory totals by location">
+                    {inventorySummaryCards.map(({ label, items }) => (
+                      <Box className="inventory-summary-card" key={label}>
+                        <span>{label}</span>
+                        <Box className="inventory-summary-content">
+                          <Box>
+                            <Typography component="p">{items.length}</Typography>
+                            <Box className="inventory-summary-breakdown">
+                              {inventoryItemTypeBreakdown(items).map((type) => (
+                                <span key={type.name}>{type.name}: {type.count}</span>
+                              ))}
+                            </Box>
+                          </Box>
+                          <Box className="inventory-summary-amount">
+                            <small>Total amount</small>
+                            <Typography component="p">
+                              {formatSalary(items.reduce(
+                                (total, item) => total + Number(item.amount || 0),
+                                0,
+                              ))}
+                            </Typography>
+                          </Box>
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                  <Box className="employee-table-scroll">
+                    <Table size="small" aria-label="Inventory items">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Index no.</TableCell>
+                          <TableCell>Date of purchase</TableCell>
+                          <TableCell>Office location</TableCell>
+                          <TableCell>Item</TableCell>
+                          <TableCell>Charger</TableCell>
+                          <TableCell>Amount</TableCell>
+                          <TableCell>Model no.</TableCell>
+                          <TableCell>Serial no.</TableCell>
+                          <TableCell>Assigned to</TableCell>
+                          <TableCell align="right">Actions</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {inventoryItems.map((item) => (
+                          <TableRow key={item.index_no} hover>
+                            <TableCell>{item.index_no}</TableCell>
+                            <TableCell>
+                              {new Date(`${item.purchase_date}T00:00:00`).toLocaleDateString()}
+                            </TableCell>
+                            <TableCell>{item.office_location}</TableCell>
+                            <TableCell>
+                              {inventoryItemTypeLabel(item.item_type)}
+                            </TableCell>
+                            <TableCell>
+                              {item.charger_status === 'with_charger'
+                                ? 'With charger'
+                                : item.charger_status === 'without_charger'
+                                  ? 'Without charger'
+                                  : '—'}
+                            </TableCell>
+                            <TableCell>{formatSalary(Number(item.amount))}</TableCell>
+                            <TableCell>{item.model_number}</TableCell>
+                            <TableCell>{item.serial_number}</TableCell>
+                            <TableCell>
+                              {item.assigned_to.map((person) => person.full_name).join(', ') || '—'}
+                            </TableCell>
+                            <TableCell align="right">
+                              <IconButton
+                                aria-label={`Edit inventory item ${item.index_no}`}
+                                size="small"
+                                onClick={() => openInventoryEdit(item)}
+                              >
+                                <EditOutlinedIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                aria-label={`Delete inventory item ${item.index_no}`}
+                                size="small"
+                                color="error"
+                                onClick={() => setInventoryItemBeingDeleted(item)}
+                              >
+                                <DeleteOutlineRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {!inventoryLoading && !inventoryItems.length && (
+                          <TableRow>
+                            <TableCell colSpan={10} align="center" className="table-empty">
+                              No inventory items have been added yet.
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {inventoryLoading && !inventoryItems.length && (
+                          <TableRow>
+                            <TableCell colSpan={10} align="center" className="table-empty">
+                              Loading inventory…
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </Box>
+                  <Dialog
+                    open={inventoryCreateOpen}
+                    onClose={() => {
+                      setInventoryCreateOpen(false)
+                      setInventoryItemBeingEdited(null)
+                      setInventoryChargerStatus('')
+                    }}
+                    fullWidth
+                    maxWidth="sm"
+                    aria-labelledby="inventory-create-title"
+                    key={inventoryItemBeingEdited?.id || 'new-inventory-item'}
+                  >
+                    <Box component="form" onSubmit={handleCreateInventoryItem}>
+                      <DialogTitle id="inventory-create-title">
+                        {inventoryItemBeingEdited ? 'Edit inventory item' : 'Add new inventory item'}
+                      </DialogTitle>
+                      <DialogContent dividers className="inventory-form-content">
+                        <Box className="inventory-form-grid">
+                          <TextField
+                            name="purchase_date"
+                            label="Date of purchase"
+                            type="date"
+                            required
+                            defaultValue={inventoryItemBeingEdited?.purchase_date || ''}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            inputProps={{ max: TODAY }}
+                          />
+                          <TextField
+                            name="office_location_id"
+                            label="Office location"
+                            select
+                            required
+                            defaultValue={inventoryItemBeingEdited?.office_location_id || ''}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          >
+                            {organizationOptions.office_locations.map((location) => (
+                              <MenuItem key={location.id} value={location.id}>
+                                {location.name}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <Box className="inventory-item-type-field">
+                            <TextField
+                              name="item_type"
+                              label="Item"
+                              select
+                              required
+                              defaultValue={inventoryItemBeingEdited?.item_type || ''}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            >
+                              {organizationOptions.item_types.map((type) => (
+                                <MenuItem key={type.id} value={type.name}>
+                                  {inventoryItemTypeLabel(type.name)}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                            {isAdministrator && (
+                              <Button
+                                className="inventory-add-item-type"
+                                type="button"
+                                onClick={openManageItemTypes}
+                                startIcon={<AddCircleOutlineRoundedIcon />}
+                              >
+                                Add item type
+                              </Button>
+                            )}
+                          </Box>
+                          <Box className="inventory-charger-options">
+                            <Typography component="span">Charger</Typography>
+                            <FormControlLabel
+                              control={
+                                <Checkbox
+                                  checked={inventoryChargerStatus === 'with_charger'}
+                                  onChange={(event) => setInventoryChargerStatus(
+                                    event.target.checked ? 'with_charger' : '',
+                                  )}
+                                />
+                              }
+                              label="With charger"
+                            />
+                            <FormControlLabel
+                              control={
+                                <Checkbox
+                                  checked={inventoryChargerStatus === 'without_charger'}
+                                  onChange={(event) => setInventoryChargerStatus(
+                                    event.target.checked ? 'without_charger' : '',
+                                  )}
+                                />
+                              }
+                              label="Without charger"
+                            />
+                          </Box>
+                          <TextField
+                            name="amount"
+                            label="Amount (INR)"
+                            type="number"
+                            required
+                            defaultValue={inventoryItemBeingEdited?.amount || ''}
+                            inputProps={{ min: 0, step: '0.01' }}
+                          />
+                          <TextField
+                            name="model_number"
+                            label="Model no."
+                            required
+                            defaultValue={inventoryItemBeingEdited?.model_number || ''}
+                            inputProps={{ maxLength: 100 }}
+                          />
+                          <TextField
+                            name="serial_number"
+                            label="Serial no."
+                            required
+                            defaultValue={inventoryItemBeingEdited?.serial_number || ''}
+                            inputProps={{ maxLength: 100 }}
+                          />
+                          <TextField
+                            name="assigned_employee_ids"
+                            label="Assigned to"
+                            select
+                            fullWidth
+                            className="inventory-assignee-field"
+                            value={inventoryAssignedEmployeeIds}
+                            onChange={(event) => setInventoryAssignedEmployeeIds(event.target.value)}
+                            SelectProps={{
+                              multiple: true,
+                              renderValue: (selectedIds) => employees
+                                .filter((employee) => selectedIds.includes(employee.id))
+                                .map((employee) => employee.full_name)
+                                .join(', '),
+                            }}
+                            helperText="Choose one or more employees."
+                          >
+                            {employees.map((employee) => (
+                              <MenuItem key={employee.id} value={employee.id}>
+                                <Checkbox
+                                  checked={inventoryAssignedEmployeeIds.includes(employee.id)}
+                                />
+                                {employee.full_name} · {employee.employee_id}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </Box>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button
+                          onClick={() => {
+                            setInventoryCreateOpen(false)
+                            setInventoryItemBeingEdited(null)
+                            setInventoryChargerStatus('')
+                          }}
+                          disabled={loading}
+                        >
+                          Cancel
+                        </Button>
+                        <Button type="submit" variant="contained" disabled={loading}>
+                          {loading
+                            ? <CircularProgress size={21} color="inherit" />
+                            : inventoryItemBeingEdited ? 'Save changes' : 'Add item'}
+                        </Button>
+                      </DialogActions>
+                    </Box>
+                  </Dialog>
+                  <Dialog
+                    open={Boolean(inventoryItemBeingDeleted)}
+                    onClose={() => setInventoryItemBeingDeleted(null)}
+                    aria-labelledby="inventory-delete-title"
+                  >
+                    <DialogTitle id="inventory-delete-title">Delete inventory item?</DialogTitle>
+                    <DialogContent>
+                      <Typography>
+                        This will permanently delete inventory item
+                        {' '}
+                        {inventoryItemBeingDeleted?.index_no}.
+                      </Typography>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button
+                        onClick={() => setInventoryItemBeingDeleted(null)}
+                        disabled={loading}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        color="error"
+                        variant="contained"
+                        onClick={handleDeleteInventoryItem}
+                        disabled={loading}
+                      >
+                        {loading
+                          ? <CircularProgress size={21} color="inherit" />
+                          : 'Delete item'}
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
+                </Box>
+              )}
+
+              {canManageSales && activeWorkspaceSection === 'sales' && (
+                <Box className="employee-table-card sales-card" id="sales-management">
+                  <Box className="employee-table-heading">
+                    <Box>
+                      <span className="auth-kicker">SALES MANAGEMENT</span>
+                      <Typography component="h2">Sales entries</Typography>
+                      <Typography>Record client plans, payments, and the assigned CRE.</Typography>
+                    </Box>
+                    <Box className="employee-table-actions">
+                      <span className="employee-total">
+                        {salesEntries.length} {salesEntries.length === 1 ? 'entry' : 'entries'}
+                      </span>
+                      <Button
+                        variant="contained"
+                        startIcon={<AddCircleOutlineRoundedIcon />}
+                        onClick={() => {
+                          setSalesSaleDate(TODAY)
+                          setSalesSelectedPlanId('')
+                          setSalesCreateOpen(true)
+                        }}
+                      >
+                        Add sales entry
+                      </Button>
+                    </Box>
+                  </Box>
+                  <Box className="employee-table-scroll">
+                    <Table size="small" className="employee-table">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>Sl. no.</TableCell>
+                          <TableCell>Date</TableCell>
+                          <TableCell>Receipt no.</TableCell>
+                          <TableCell>Payor name</TableCell>
+                          <TableCell>Client name</TableCell>
+                          <TableCell>Plan</TableCell>
+                          <TableCell>Plan expiry</TableCell>
+                          <TableCell>Amount</TableCell>
+                          <TableCell>CRE</TableCell>
+                          <TableCell>Payment status</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {salesEntries.map((entry) => (
+                          <TableRow key={entry.id} hover>
+                            <TableCell>{entry.sl_no}</TableCell>
+                            <TableCell>{entry.date}</TableCell>
+                            <TableCell>{entry.receipt_number}</TableCell>
+                            <TableCell>{entry.payor_name}</TableCell>
+                            <TableCell>{entry.client_name}</TableCell>
+                            <TableCell>{entry.plan_name}</TableCell>
+                            <TableCell>{entry.plan_expiry_date}</TableCell>
+                            <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
+                            <TableCell>{entry.cre_name} · {entry.cre_employee_id}</TableCell>
+                            <TableCell>
+                              {entry.payment_status.charAt(0).toUpperCase()
+                                + entry.payment_status.slice(1)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                        {!salesLoading && !salesEntries.length && (
+                          <TableRow>
+                            <TableCell colSpan={10} align="center" className="table-empty">
+                              No sales entries have been added yet.
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        {salesLoading && !salesEntries.length && (
+                          <TableRow>
+                            <TableCell colSpan={10} align="center" className="table-empty">
+                              Loading sales entries…
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </Box>
+                  <Dialog
+                    open={salesCreateOpen}
+                    onClose={() => setSalesCreateOpen(false)}
+                    fullWidth
+                    maxWidth="md"
+                    aria-labelledby="sales-create-title"
+                  >
+                    <Box component="form" onSubmit={handleCreateSalesEntry}>
+                      <DialogTitle id="sales-create-title">Create sales entry</DialogTitle>
+                      <DialogContent dividers className="inventory-form-content">
+                        <Box className="inventory-form-grid">
+                          <TextField
+                            name="date"
+                            label="Date"
+                            type="date"
+                            required
+                            value={salesSaleDate}
+                            onChange={(event) => setSalesSaleDate(event.target.value)}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          />
+                          <TextField
+                            name="receipt_number"
+                            label="Receipt no."
+                            required
+                            inputProps={{ maxLength: 50 }}
+                          />
+                          <TextField name="payor_name" label="Payor name" required />
+                          <TextField name="client_name" label="Client name" required />
+                          <Box className="inventory-item-type-field">
+                            <TextField
+                              name="plan_id"
+                              label="Plan chosen"
+                              select
+                              required
+                              value={salesSelectedPlanId}
+                              onChange={(event) => {
+                                if (event.target.value === '__manage_plans__') {
+                                  openManageSalesPlans()
+                                  return
+                                }
+                                setSalesSelectedPlanId(String(event.target.value))
+                              }}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            >
+                              {!salesPlans.some((plan) => (
+                                plan.amount !== null && plan.duration_days !== null
+                              )) && (
+                                <MenuItem value="" disabled>No plans configured</MenuItem>
+                              )}
+                              {salesPlans
+                                .filter((plan) => (
+                                  plan.amount !== null && plan.duration_days !== null
+                                ))
+                                .map((plan) => (
+                                <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>
+                              ))}
+                              {isAdministrator && (
+                                <MenuItem value="__manage_plans__">
+                                  Manage plans…
+                                </MenuItem>
+                              )}
+                            </TextField>
+                            {!salesPlans.some((plan) => (
+                              plan.amount !== null && plan.duration_days !== null
+                            )) && (
+                              <Typography className="organization-option-empty">
+                                {isAdministrator
+                                  ? 'Add a sales plan before saving.'
+                                  : 'Ask an administrator to add a sales plan.'}
+                              </Typography>
+                            )}
+                          </Box>
+                          <TextField
+                            name="plan_expiry_date"
+                            label="Plan expiry date"
+                            type="date"
+                            value={salesPlanExpiryDate}
+                            required={Boolean(selectedSalesPlan)}
+                            InputProps={{ readOnly: true }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          />
+                          <TextField
+                            name="amount"
+                            label="Amount (INR)"
+                            type="number"
+                            value={selectedSalesPlan?.amount || ''}
+                            required={Boolean(selectedSalesPlan)}
+                            InputProps={{ readOnly: true }}
+                            helperText={selectedSalesPlan
+                              ? `${selectedSalesPlan.duration_days} day plan`
+                              : 'Select a plan to fill the amount.'}
+                            inputProps={{ min: 0, step: '0.01' }}
+                          />
+                          <TextField
+                            name="cre_id"
+                            label="CRE name & ID"
+                            select
+                            required
+                            defaultValue=""
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          >
+                            {!salesEmployees.length && (
+                              <MenuItem value="" disabled>No eligible employees</MenuItem>
+                            )}
+                            {salesEmployees.map((employee) => (
+                              <MenuItem key={employee.id} value={employee.id}>
+                                {employee.full_name} · {employee.employee_id}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <TextField
+                            name="payment_status"
+                            label="Payment status"
+                            select
+                            defaultValue="paid"
+                            slotProps={{ inputLabel: { shrink: true } }}
+                          >
+                            <MenuItem value="paid">Paid</MenuItem>
+                            <MenuItem value="unpaid">Unpaid</MenuItem>
+                            <MenuItem value="partial">Partial</MenuItem>
+                          </TextField>
+                        </Box>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button
+                          onClick={() => {
+                            setSalesCreateOpen(false)
+                            setSalesSelectedPlanId('')
+                            setSalesSaleDate(TODAY)
+                          }}
+                          disabled={loading}
+                        >
+                          Cancel
+                        </Button>
+                        <Button type="submit" variant="contained" disabled={loading}>
+                          {loading
+                            ? <CircularProgress size={21} color="inherit" />
+                            : 'Save sales entry'}
+                        </Button>
+                      </DialogActions>
+                    </Box>
+                  </Dialog>
+                  <Dialog
+                    open={salesPlanDialogOpen}
+                    onClose={() => {
+                      setSalesPlanDialogOpen(false)
+                      setSalesPlanBeingEdited(null)
+                    }}
+                    fullWidth
+                    maxWidth="sm"
+                    aria-labelledby="sales-plan-dialog-title"
+                  >
+                    <DialogTitle id="sales-plan-dialog-title">Manage sales plans</DialogTitle>
+                    <DialogContent dividers>
+                      {salesPlans.map((plan) => (
+                        <Box className="organization-option-row" key={plan.id}>
+                          <Box>
+                            <Typography>{plan.name}</Typography>
+                            <Typography variant="body2" color="text.secondary">
+                              {plan.amount === null
+                                ? 'Amount not set'
+                                : formatSalary(Number(plan.amount))}
+                              {' · '}
+                              {plan.duration_days === null
+                                ? 'Duration not set'
+                                : `${plan.duration_days} days`}
+                            </Typography>
+                          </Box>
+                          <Box>
+                            <IconButton
+                              aria-label={`Edit ${plan.name} plan`}
+                              onClick={() => setSalesPlanBeingEdited(plan)}
+                              disabled={loading}
+                              size="small"
+                            >
+                              <EditOutlinedIcon fontSize="small" />
+                            </IconButton>
+                            <IconButton
+                              aria-label={`Delete ${plan.name} plan`}
+                              onClick={() => setSalesPlanBeingDeleted(plan)}
+                              disabled={loading}
+                              size="small"
+                            >
+                              <DeleteOutlineRoundedIcon fontSize="small" />
+                            </IconButton>
+                          </Box>
+                        </Box>
+                      ))}
+                      {!salesPlans.length && (
+                        <Typography color="text.secondary">
+                          No plans configured yet.
+                        </Typography>
+                      )}
+                      <Box
+                        component="form"
+                        onSubmit={handleSaveSalesPlan}
+                        className="sales-plan-form"
+                        key={salesPlanBeingEdited?.id || 'new-sales-plan'}
+                      >
+                        <Typography component="h3">
+                          {salesPlanBeingEdited ? 'Edit plan' : 'Add plan'}
+                        </Typography>
+                        <Box className="inventory-form-grid">
+                          <TextField
+                            name="name"
+                            label="Plan name"
+                            required
+                            defaultValue={salesPlanBeingEdited?.name || ''}
+                            inputProps={{ maxLength: 100 }}
+                          />
+                          <TextField
+                            name="amount"
+                            label="Plan amount (INR)"
+                            type="number"
+                            required
+                            defaultValue={salesPlanBeingEdited?.amount ?? ''}
+                            inputProps={{ min: 0, step: '0.01' }}
+                          />
+                          <TextField
+                            name="duration_days"
+                            label="Plan duration (days)"
+                            type="number"
+                            required
+                            defaultValue={salesPlanBeingEdited?.duration_days ?? ''}
+                            inputProps={{ min: 1, step: 1 }}
+                          />
+                        </Box>
+                        <DialogActions>
+                          {salesPlanBeingEdited && (
+                            <Button
+                              onClick={() => setSalesPlanBeingEdited(null)}
+                              disabled={loading}
+                            >
+                              Cancel edit
+                            </Button>
+                          )}
+                          <Button type="submit" variant="contained" disabled={loading}>
+                            {loading
+                              ? <CircularProgress size={21} color="inherit" />
+                              : salesPlanBeingEdited ? 'Save plan' : 'Add plan'}
+                          </Button>
+                        </DialogActions>
+                      </Box>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button
+                        onClick={() => {
+                          setSalesPlanDialogOpen(false)
+                          setSalesPlanBeingEdited(null)
+                        }}
+                      >
+                        Done
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
+                  <Dialog
+                    open={Boolean(salesPlanBeingDeleted)}
+                    onClose={() => setSalesPlanBeingDeleted(null)}
+                    aria-labelledby="sales-plan-delete-title"
+                  >
+                    <DialogTitle id="sales-plan-delete-title">Delete sales plan?</DialogTitle>
+                    <DialogContent>
+                      <Typography>
+                        Delete the {salesPlanBeingDeleted?.name} plan? Plans used by sales entries
+                        cannot be deleted.
+                      </Typography>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button
+                        onClick={() => setSalesPlanBeingDeleted(null)}
+                        disabled={loading}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        color="error"
+                        variant="contained"
+                        onClick={() => handleDeleteSalesPlan(salesPlanBeingDeleted)}
+                        disabled={loading}
+                      >
+                        {loading
+                          ? <CircularProgress size={21} color="inherit" />
+                          : 'Delete plan'}
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
+                </Box>
               )}
 
               {isAdministrator && activeWorkspaceSection === 'login-history' && (
@@ -1721,7 +2882,7 @@ function App() {
               )}
 
               {canManageEmployeeDirectory
-                && !['login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
+                && !['inventory', 'sales', 'login-history', 'employee-activity'].includes(activeWorkspaceSection) && (
                 <>
                 {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && (
                 <Box className="admin-summary-grid" aria-label="Employee statistics">
@@ -2178,7 +3339,7 @@ function App() {
           <DialogTitle>Manage dropdown options</DialogTitle>
           <DialogContent className="edit-employee-fields">
             <Typography color="text.secondary">
-              Add office locations and departments for employee profiles.
+              Add office locations, departments, and inventory item types.
             </Typography>
             <Box className="organization-option-create">
               <TextField
@@ -2192,6 +3353,7 @@ function App() {
               >
                 <MenuItem value="office_location">Office location</MenuItem>
                 <MenuItem value="department">Department</MenuItem>
+                <MenuItem value="item_type">Inventory item type</MenuItem>
               </TextField>
               <TextField
                 label="Option name"
@@ -2208,6 +3370,7 @@ function App() {
             {[
               ['Office locations', organizationOptions.office_locations],
               ['Departments', organizationOptions.departments],
+              ['Inventory item types', organizationOptions.item_types],
             ].map(([label, options]) => (
               <Box className="organization-option-group" key={label}>
                 <Typography component="h3">{label}</Typography>
@@ -2479,6 +3642,46 @@ function App() {
                       />
                     }
                     label="Allow Employee Mgmt access"
+                  />
+                )}
+                {isAdministrator && (
+                  <FormControlLabel
+                    className="employee-management-access-control"
+                    control={
+                      <Checkbox
+                        checked={Boolean(employeeBeingEdited.can_manage_inventory)}
+                        onChange={(event) => setEmployeeBeingEdited((current) => (
+                          current
+                            ? {
+                              ...current,
+                              can_manage_inventory: event.target.checked,
+                            }
+                            : current
+                        ))}
+                        color="primary"
+                      />
+                    }
+                    label="Allow Inventory Mgmt access"
+                  />
+                )}
+                {isAdministrator && (
+                  <FormControlLabel
+                    className="employee-management-access-control"
+                    control={
+                      <Checkbox
+                        checked={Boolean(employeeBeingEdited.can_manage_sales)}
+                        onChange={(event) => setEmployeeBeingEdited((current) => (
+                          current
+                            ? {
+                              ...current,
+                              can_manage_sales: event.target.checked,
+                            }
+                            : current
+                        ))}
+                        color="primary"
+                      />
+                    }
+                    label="Allow Sales access"
                   />
                 )}
                 <TextField
