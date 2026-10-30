@@ -56,7 +56,8 @@ import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import './App.css'
 
-const API_URL = (import.meta.env.VITE_API_URL || '/api')
+const rawApiUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
+const API_URL = rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`
   .replace(/\/$/, '')
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 const TODAY = new Date().toISOString().slice(0, 10)
