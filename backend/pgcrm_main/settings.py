@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     'pgcrm_main',
     'api',
     'accountsmgmt',
+    'telegram_notifications',
 ]
 
 MIDDLEWARE = [
@@ -234,3 +235,10 @@ EMAIL_BACKEND = os.environ.get(
     'EMAIL_BACKEND',
     'django.core.mail.backends.console.EmailBackend',
 )
+
+
+# Telegram Notifications
+# https://core.telegram.org/bots/api#sendmessage
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
+TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
+TELEGRAM_NOTIFICATIONS_ENABLED = env_bool('TELEGRAM_NOTIFICATIONS_ENABLED', default=True)
