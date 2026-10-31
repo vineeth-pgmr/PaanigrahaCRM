@@ -802,12 +802,27 @@ function App() {
     const endpoint = isAdminLogin ? 'auth/admin/token/' : 'auth/token/'
     setLoading(true)
     try {
-      const response = await fetch(`${API_URL}/${endpoint}`, {
+      let response = await fetch(`${API_URL}/${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(formData)),
       })
-      const data = await parseJsonResponse(response)
+      let data = await parseJsonResponse(response)
+
+      // If user attempted regular login with administrator credentials, seamlessly authenticate via admin endpoint
+      if (!response.ok && !isAdminLogin && data?.detail?.includes('administrator sign-in')) {
+        const adminResponse = await fetch(`${API_URL}/auth/admin/token/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(formData)),
+        })
+        const adminData = await parseJsonResponse(adminResponse)
+        if (adminResponse.ok) {
+          response = adminResponse
+          data = adminData
+        }
+      }
+
       if (!response.ok) throw new Error(getErrorMessage(data))
       saveToken(data.access, data.refresh, formData.get('username'))
       showNotice(isAdminLogin ? 'Administrator signed in.' : 'You are signed in.')
@@ -4841,11 +4856,18 @@ function App() {
                 </Button>
               </Box>
 
-              {isAdminLogin && (
+              {isAdminLogin ? (
                 <Box className="auth-route-switch">
                   <Typography>Signing in as a team member?</Typography>
                   <Button component="a" href="/login" size="small">
                     Go to team login
+                  </Button>
+                </Box>
+              ) : (
+                <Box className="auth-route-switch">
+                  <Typography>Signing in as an administrator?</Typography>
+                  <Button component="a" href="/pgadmin" size="small">
+                    Go to admin login
                   </Button>
                 </Box>
               )}
