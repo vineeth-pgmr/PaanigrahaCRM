@@ -95,13 +95,16 @@ WSGI_APPLICATION = 'pgcrm_main.wsgi.application'
 
 DATABASE_URL = os.environ.get('DATABASE_URL')
 if DATABASE_URL:
+    db_config = dj_database_url.parse(
+        DATABASE_URL,
+        conn_max_age=int(os.environ.get('DATABASE_CONN_MAX_AGE', '0')),
+        conn_health_checks=True,
+        ssl_require=env_bool('DATABASE_SSL_REQUIRE', True),
+    )
+    # External connection poolers (Supabase Supavisor / PgBouncer) in transaction mode
+    db_config['DISABLE_SERVER_SIDE_CURSORS'] = True
     DATABASES = {
-        'default': dj_database_url.parse(
-            DATABASE_URL,
-            conn_max_age=600,
-            conn_health_checks=True,
-            ssl_require=env_bool('DATABASE_SSL_REQUIRE', True),
-        )
+        'default': db_config
     }
 elif DEBUG:
     DATABASES = {
