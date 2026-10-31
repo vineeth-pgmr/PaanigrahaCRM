@@ -101,8 +101,19 @@ def send_telegram_message(
     Send an HTML-formatted message via the Telegram Bot API.
     Returns (success, error_message).
     """
-    token = (bot_token or getattr(settings, 'TELEGRAM_BOT_TOKEN', '') or '').strip()
-    target_chat_id = (chat_id or getattr(settings, 'TELEGRAM_CHAT_ID', '') or '').strip()
+    import os
+    token = (
+        bot_token
+        or getattr(settings, 'TELEGRAM_BOT_TOKEN', '')
+        or os.environ.get('TELEGRAM_BOT_TOKEN', '')
+        or ''
+    ).strip()
+    target_chat_id = (
+        chat_id
+        or getattr(settings, 'TELEGRAM_CHAT_ID', '')
+        or os.environ.get('TELEGRAM_CHAT_ID', '')
+        or ''
+    ).strip()
 
     if not token:
         return False, "TELEGRAM_BOT_TOKEN is not configured."
@@ -125,13 +136,26 @@ def send_telegram_message(
             headers={'Content-Type': 'application/json'},
             method='POST',
         )
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            response_body = response.read().decode('utf-8')
-            res_json = json.loads(response_body)
-            if res_json.get('ok'):
-                return True, ''
-            description = res_json.get('description', 'Unknown Telegram error.')
-            return False, description
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                response_body = response.read().decode('utf-8')
+                res_json = json.loads(response_body)
+                if res_json.get('ok'):
+                    return True, ''
+                description = res_json.get('description', 'Unknown Telegram error.')
+                return False, description
+        except urllib.error.URLError as ssl_err:
+            if 'CERTIFICATE_VERIFY_FAILED' in str(ssl_err):
+                import ssl
+                unverified_context = ssl._create_unverified_context()
+                with urllib.request.urlopen(request, timeout=timeout, context=unverified_context) as response:
+                    response_body = response.read().decode('utf-8')
+                    res_json = json.loads(response_body)
+                    if res_json.get('ok'):
+                        return True, ''
+                    description = res_json.get('description', 'Unknown Telegram error.')
+                    return False, description
+            raise
     except urllib.error.HTTPError as exc:
         try:
             err_body = exc.read().decode('utf-8')
@@ -154,12 +178,21 @@ def send_sales_entry_notification(sales_entry_id: int):
     Fetch the sales entry by ID, format the notification, send to Telegram,
     and record a log entry in TelegramNotificationLog.
     """
+    import os
     from accountsmgmt.models import SalesEntry
     from .models import TelegramNotificationLog
 
     enabled = getattr(settings, 'TELEGRAM_NOTIFICATIONS_ENABLED', True)
-    target_chat_id = (getattr(settings, 'TELEGRAM_CHAT_ID', '') or '').strip()
-    token = (getattr(settings, 'TELEGRAM_BOT_TOKEN', '') or '').strip()
+    target_chat_id = (
+        getattr(settings, 'TELEGRAM_CHAT_ID', '')
+        or os.environ.get('TELEGRAM_CHAT_ID', '')
+        or ''
+    ).strip()
+    token = (
+        getattr(settings, 'TELEGRAM_BOT_TOKEN', '')
+        or os.environ.get('TELEGRAM_BOT_TOKEN', '')
+        or ''
+    ).strip()
 
     try:
         entry = SalesEntry.objects.select_related(

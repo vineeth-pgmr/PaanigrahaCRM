@@ -10,10 +10,14 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 PROJECT_ROOT = BASE_DIR.parent
-DOTENV_FILE = PROJECT_ROOT / '.env'
-if not DOTENV_FILE.is_file():
-    DOTENV_FILE = PROJECT_ROOT / '.env.local'
-load_dotenv(DOTENV_FILE)
+for dotenv_path in [
+    PROJECT_ROOT / '.env',
+    PROJECT_ROOT / '.env.local',
+    BASE_DIR / '.env',
+    BASE_DIR / '.env.local',
+]:
+    if dotenv_path.is_file():
+        load_dotenv(dotenv_path, override=True)
 
 
 def env_bool(name, default=False):
@@ -93,8 +97,11 @@ WSGI_APPLICATION = 'pgcrm_main.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+import sys
+IS_TESTING = 'test' in sys.argv
+
 DATABASE_URL = os.environ.get('DATABASE_URL')
-if DATABASE_URL:
+if DATABASE_URL and not IS_TESTING:
     db_config = dj_database_url.parse(
         DATABASE_URL,
         conn_max_age=int(os.environ.get('DATABASE_CONN_MAX_AGE', '0')),
@@ -106,7 +113,7 @@ if DATABASE_URL:
     DATABASES = {
         'default': db_config
     }
-elif DEBUG:
+elif DEBUG or IS_TESTING:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
