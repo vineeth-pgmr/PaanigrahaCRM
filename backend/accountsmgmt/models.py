@@ -90,6 +90,13 @@ class SalesEntry(models.Model):
         on_delete=models.PROTECT,
         related_name='sales_entries',
     )
+    assigned_to = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='assigned_sales_entries',
+    )
     payment_status = models.CharField(
         max_length=10,
         choices=PaymentStatus.choices,

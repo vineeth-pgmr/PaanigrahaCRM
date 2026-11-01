@@ -36,6 +36,8 @@ services:
         sync: false
       - key: TELEGRAM_NOTIFICATIONS_ENABLED
         value: "True"
+      - key: DAILY_SUMMARY_CRON_KEY
+        value: "pgcrm_daily_summary_cron_secret"
 
   # 2. React Frontend Static Site
   - type: web
@@ -51,4 +53,34 @@ services:
     envVars:
       - key: VITE_API_URL
         value: "https://pgcrm-backend.onrender.com/api"
+
+  # 3. Daily Sales Summary Cron Job (7:00 PM IST / 13:30 UTC)
+  - type: cron
+    name: daily-sales-summary
+    runtime: python
+    rootDir: backend
+    schedule: "30 13 * * *"
+    buildCommand: "./build.sh"
+    startCommand: "python manage.py send_daily_sales_summary"
+    envVars:
+      - fromService:
+          type: web
+          name: pgcrm-backend
+        envVarKey: DATABASE_URL
+      - fromService:
+          type: web
+          name: pgcrm-backend
+        envVarKey: DATABASE_SSL_REQUIRE
+      - fromService:
+          type: web
+          name: pgcrm-backend
+        envVarKey: TELEGRAM_BOT_TOKEN
+      - fromService:
+          type: web
+          name: pgcrm-backend
+        envVarKey: TELEGRAM_CHAT_ID
+      - fromService:
+          type: web
+          name: pgcrm-backend
+        envVarKey: TELEGRAM_NOTIFICATIONS_ENABLED
 

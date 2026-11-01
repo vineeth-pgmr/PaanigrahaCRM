@@ -99,9 +99,10 @@ WSGI_APPLICATION = 'pgcrm_main.wsgi.application'
 
 import sys
 IS_TESTING = 'test' in sys.argv
+USE_SQLITE = env_bool('DJANGO_USE_SQLITE', False) or IS_TESTING
 
 DATABASE_URL = os.environ.get('DATABASE_URL')
-if DATABASE_URL and not IS_TESTING:
+if DATABASE_URL and not USE_SQLITE:
     db_config = dj_database_url.parse(
         DATABASE_URL,
         conn_max_age=int(os.environ.get('DATABASE_CONN_MAX_AGE', '0')),
@@ -113,7 +114,7 @@ if DATABASE_URL and not IS_TESTING:
     DATABASES = {
         'default': db_config
     }
-elif DEBUG or IS_TESTING:
+elif DEBUG or USE_SQLITE:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
@@ -252,3 +253,4 @@ EMAIL_BACKEND = os.environ.get(
 TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '').strip()
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
 TELEGRAM_NOTIFICATIONS_ENABLED = env_bool('TELEGRAM_NOTIFICATIONS_ENABLED', default=True)
+DAILY_SUMMARY_CRON_KEY = os.environ.get('DAILY_SUMMARY_CRON_KEY', 'pgcrm_daily_summary_cron_secret').strip()

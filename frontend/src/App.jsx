@@ -52,6 +52,7 @@ import PhoneIphoneOutlinedIcon from '@mui/icons-material/PhoneIphoneOutlined'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
 import PriceChangeOutlinedIcon from '@mui/icons-material/PriceChangeOutlined'
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined'
 import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import './App.css'
@@ -96,6 +97,7 @@ const SALES_COLUMNS_CONFIG = [
   { key: 'received', label: 'Received' },
   { key: 'refunded', label: 'Refunded' },
   { key: 'cre', label: 'CRE' },
+  { key: 'assigned_to', label: 'Assigned to' },
   { key: 'payment_status', label: 'Payment status' },
   { key: 'actions', label: 'Actions' },
 ]
@@ -116,6 +118,7 @@ const DEFAULT_SALES_VISIBLE_COLUMNS = {
   received: true,
   refunded: true,
   cre: true,
+  assigned_to: true,
   payment_status: true,
   actions: true,
 }
@@ -330,7 +333,15 @@ function App() {
   const [salesVisibleColumns, setSalesVisibleColumns] = useState(() => {
     try {
       const saved = localStorage.getItem('sales_visible_columns_v1')
-      return saved ? { ...DEFAULT_SALES_VISIBLE_COLUMNS, ...JSON.parse(saved) } : DEFAULT_SALES_VISIBLE_COLUMNS
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        return {
+          ...DEFAULT_SALES_VISIBLE_COLUMNS,
+          ...parsed,
+          assigned_to: parsed.assigned_to ?? true,
+        }
+      }
+      return DEFAULT_SALES_VISIBLE_COLUMNS
     } catch {
       return DEFAULT_SALES_VISIBLE_COLUMNS
     }
@@ -1293,6 +1304,9 @@ function App() {
       return
     }
     entry.date = saleDate
+    if (!entry.assigned_to_id) {
+      entry.assigned_to_id = null
+    }
     const editingEntry = salesEntryBeingEdited
     if (editingEntry && String(entry.plan_id) === String(editingEntry.plan_id)) {
       delete entry.plan_id
@@ -1425,9 +1439,9 @@ function App() {
 
       const headers = [
         'Sl. No.', 'Date', 'Receipt No.', 'Payor', 'Client', 'Mobile',
-        'Office', 'Plan', 'Expiry', 'Amount', 'Received', 'Refunded', 'CRE', 'Status',
+        'Office', 'Plan', 'Expiry', 'Amount', 'Received', 'Refunded', 'CRE', 'Assigned To', 'Status',
       ]
-      const columnWidths = [13, 19, 22, 22, 22, 20, 22, 23, 19, 20, 20, 20, 31, 18]
+      const columnWidths = [12, 18, 20, 20, 20, 19, 20, 21, 18, 19, 19, 19, 28, 28, 17]
       const widthsTotal = columnWidths.reduce((sum, width) => sum + width, 0)
       const scale = Math.min(1, (right - left) / widthsTotal)
       const widths = columnWidths.map((width) => width * scale)
@@ -1474,6 +1488,7 @@ function App() {
         `INR ${Number(entry.amount_received || 0).toFixed(2)}`,
         `INR ${Number(entry.refund_amount || 0).toFixed(2)}`,
         `${entry.cre_name} / ${entry.cre_employee_id}`,
+        entry.assigned_to_name ? `${entry.assigned_to_name} / ${entry.assigned_to_employee_id}` : '—',
         entry.payment_status,
       ]))
       const totals = displayedSalesEntries.reduce((summary, entry) => ({
@@ -1486,7 +1501,7 @@ function App() {
         `INR ${totals.amount.toFixed(2)}`,
         `INR ${totals.received.toFixed(2)}`,
         `INR ${totals.refunded.toFixed(2)}`,
-        '', '',
+        '', '', '',
       ], true)
       const netTotal = activeWorkspaceSection === 'refunds'
         ? -totals.refunded
@@ -1510,6 +1525,26 @@ function App() {
       )
     } catch (error) {
       showNotice(error.message || 'Unable to create the sales PDF.', 'error')
+    }
+  }
+
+  const handleSendDailySalesSummary = async () => {
+    if (!window.confirm("Send today's sales summary for Kozhikode & Vatakara offices to the Telegram group now?")) {
+      return
+    }
+    setLoading(true)
+    try {
+      const response = await apiFetch(`${API_URL}/sales/send-daily-summary/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      })
+      const data = await parseJsonResponse(response)
+      if (!response.ok) throw new Error(getErrorMessage(data))
+      showNotice(data.detail || 'Daily sales summary sent to Telegram successfully!')
+    } catch (error) {
+      showNotice(error.message || 'Unable to send daily sales summary.', 'error')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -3259,6 +3294,14 @@ function App() {
                       >
                         Download PDF
                       </Button>
+                      <Button
+                        variant="outlined"
+                        startIcon={<SendOutlinedIcon />}
+                        onClick={handleSendDailySalesSummary}
+                        title="Send sales summary of Kozhikode & Vatakara offices to Telegram group"
+                      >
+                        Telegram summary
+                      </Button>
                       {activeWorkspaceSection !== 'sales-deleted' && (
                         <Button
                           variant="contained"
@@ -3406,6 +3449,7 @@ function App() {
                           {salesVisibleColumns.received && <TableCell>Received</TableCell>}
                           {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
                           {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
+                          {salesVisibleColumns.assigned_to && <TableCell>Assigned to</TableCell>}
                           {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
                           {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
                         </TableRow>
@@ -3457,6 +3501,11 @@ function App() {
                             )}
                             {salesVisibleColumns.cre && (
                               <TableCell>{entry.cre_name} · {entry.cre_employee_id}</TableCell>
+                            )}
+                            {salesVisibleColumns.assigned_to && (
+                              <TableCell>
+                                {entry.assigned_to_name ? `${entry.assigned_to_name} · ${entry.assigned_to_employee_id}` : '—'}
+                              </TableCell>
                             )}
                             {salesVisibleColumns.payment_status && (
                               <TableCell>
@@ -3705,6 +3754,23 @@ function App() {
                             {!salesEmployees.length && (
                               <MenuItem value="" disabled>No eligible employees</MenuItem>
                             )}
+                            {salesEmployees.map((employee) => (
+                              <MenuItem key={employee.id} value={employee.id}>
+                                {employee.full_name} · {employee.employee_id}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                          <TextField
+                            name="assigned_to_id"
+                            label="Assigned to"
+                            select
+                            defaultValue={salesEntryBeingEdited?.assigned_to_id ?? ''}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            helperText="Staff member assigned to this client"
+                          >
+                            <MenuItem value="">
+                              <em>None / Unassigned</em>
+                            </MenuItem>
                             {salesEmployees.map((employee) => (
                               <MenuItem key={employee.id} value={employee.id}>
                                 {employee.full_name} · {employee.employee_id}

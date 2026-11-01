@@ -19,8 +19,15 @@ class SalesEntryAdmin(admin.ModelAdmin):
         'plan',
         'amount',
         'cre',
+        'assigned_to',
         'payment_status',
         'payment_method',
     )
     list_filter = ('payment_status', 'payment_method', 'plan')
-    search_fields = ('receipt_number', 'payor_name', 'client_name', 'cre__full_name')
+    search_fields = (
+        'receipt_number',
+        'payor_name',
+        'client_name',
+        'cre__full_name',
+        'assigned_to__full_name',
+    )

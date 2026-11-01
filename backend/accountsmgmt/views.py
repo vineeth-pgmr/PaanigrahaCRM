@@ -1,6 +1,7 @@
+from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -98,7 +99,14 @@ class SalesEntryListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         qs = SalesEntry.objects.filter(deleted_at__isnull=True)
         qs = filter_sales_for_user(qs, self.request.user)
-        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
+        return qs.select_related(
+            'plan',
+            'office_location',
+            'cre',
+            'cre__user',
+            'assigned_to',
+            'assigned_to__user',
+        )
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -120,7 +128,14 @@ class DeletedSalesEntryListView(generics.ListAPIView):
     def get_queryset(self):
         qs = SalesEntry.objects.filter(deleted_at__isnull=False)
         qs = filter_sales_for_user(qs, self.request.user)
-        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
+        return qs.select_related(
+            'plan',
+            'office_location',
+            'cre',
+            'cre__user',
+            'assigned_to',
+            'assigned_to__user',
+        )
 
 
 class SalesEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -130,7 +145,14 @@ class SalesEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         qs = SalesEntry.objects.filter(deleted_at__isnull=True)
         qs = filter_sales_for_user(qs, self.request.user)
-        return qs.select_related('plan', 'office_location', 'cre', 'cre__user')
+        return qs.select_related(
+            'plan',
+            'office_location',
+            'cre',
+            'cre__user',
+            'assigned_to',
+            'assigned_to__user',
+        )
 
     def perform_update(self, serializer):
         user = self.request.user
@@ -160,9 +182,64 @@ class RestoreSalesEntryView(APIView):
                 'office_location',
                 'cre',
                 'cre__user',
+                'assigned_to',
+                'assigned_to__user',
             ),
             pk=pk,
         )
         entry.deleted_at = None
         entry.save(update_fields=('deleted_at',))
         return Response(SalesEntrySerializer(entry).data)
+
+
+class SendDailySalesSummaryView(APIView):
+    """
+    Trigger daily sales summary dispatch for Kozhikode & Vatakara offices.
+    Accessible by authenticated sales managers or via automated cron key.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        cron_key = request.headers.get('X-Cron-Key') or request.query_params.get('cron_key')
+        is_cron_authorized = bool(cron_key and cron_key in [
+            getattr(settings, 'DAILY_SUMMARY_CRON_KEY', None),
+            settings.SECRET_KEY,
+        ])
+
+        if not is_cron_authorized:
+            if not request.user.is_authenticated:
+                return Response(
+                    {'detail': 'Authentication credentials were not provided.'},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+            if not CanManageSales().has_permission(request, self):
+                return Response(
+                    {'detail': 'You do not have permission to perform this action.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        target_date_str = request.data.get('date') or request.query_params.get('date')
+        preview = request.data.get('preview', False) or request.query_params.get('preview') == 'true'
+
+        from telegram_notifications.services import (
+            build_daily_sales_summary_message,
+            send_daily_sales_summary,
+        )
+
+        if preview:
+            msg = build_daily_sales_summary_message(target_date_str)
+            return Response({'success': True, 'preview': True, 'message': msg})
+
+        success, error = send_daily_sales_summary(target_date=target_date_str)
+        if success:
+            return Response({
+                'success': True,
+                'detail': 'Daily sales summary sent to Telegram successfully.',
+            })
+        return Response(
+            {
+                'success': False,
+                'detail': error or 'Failed to send daily sales summary to Telegram.',
+            },
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )

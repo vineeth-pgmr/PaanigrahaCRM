@@ -8,6 +8,7 @@ from .views import (
     SalesPlanDetailView,
     SalesPlanListCreateView,
     RestoreSalesEntryView,
+    SendDailySalesSummaryView,
 )
 
 urlpatterns = [
@@ -15,6 +16,7 @@ urlpatterns = [
     path('sales-plans/<int:pk>/', SalesPlanDetailView.as_view(), name='sales_plan_detail'),
     path('sales/deleted/', DeletedSalesEntryListView.as_view(), name='sales_deleted_list'),
     path('sales/<int:pk>/restore/', RestoreSalesEntryView.as_view(), name='sales_restore'),
+    path('sales/send-daily-summary/', SendDailySalesSummaryView.as_view(), name='sales_send_daily_summary'),
     path('sales/', SalesEntryListCreateView.as_view(), name='sales_list_create'),
     path('sales/<int:pk>/', SalesEntryDetailView.as_view(), name='sales_detail'),
     path(

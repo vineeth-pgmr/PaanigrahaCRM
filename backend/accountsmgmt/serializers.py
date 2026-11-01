@@ -95,6 +95,33 @@ class SalesEntrySerializer(serializers.ModelSerializer):
     )
     cre_name = serializers.CharField(source='cre.full_name', read_only=True)
     cre_employee_id = serializers.CharField(source='cre.employee_id', read_only=True)
+    assigned_to_id = serializers.PrimaryKeyRelatedField(
+        source='assigned_to',
+        queryset=EmployeeProfile.objects.filter(
+            user__is_active=True,
+            deleted_at__isnull=True,
+        ).exclude(
+            role=EmployeeProfile.Role.ADMIN,
+        ).exclude(
+            user__is_staff=True,
+        ).exclude(
+            user__is_superuser=True,
+        ),
+        required=False,
+        allow_null=True,
+    )
+    assigned_to_name = serializers.CharField(
+        source='assigned_to.full_name',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    assigned_to_employee_id = serializers.CharField(
+        source='assigned_to.employee_id',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
     payment_method_display = serializers.CharField(
         source='payment_method',
         read_only=True,
@@ -122,6 +149,9 @@ class SalesEntrySerializer(serializers.ModelSerializer):
             'cre_id',
             'cre_name',
             'cre_employee_id',
+            'assigned_to_id',
+            'assigned_to_name',
+            'assigned_to_employee_id',
             'payment_status',
             'payment_method',
             'payment_method_display',
