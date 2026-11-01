@@ -98,6 +98,8 @@ const SALES_COLUMNS_CONFIG = [
   { key: 'refunded', label: 'Refunded' },
   { key: 'cre', label: 'CRE' },
   { key: 'assigned_to', label: 'Assigned to' },
+  { key: 'created_by', label: 'Created by' },
+  { key: 'created_at', label: 'Created date & time' },
   { key: 'payment_status', label: 'Payment status' },
   { key: 'actions', label: 'Actions' },
 ]
@@ -119,6 +121,8 @@ const DEFAULT_SALES_VISIBLE_COLUMNS = {
   refunded: true,
   cre: true,
   assigned_to: true,
+  created_by: true,
+  created_at: true,
   payment_status: true,
   actions: true,
 }
@@ -127,6 +131,21 @@ const formatSalesDate = (isoDate) => {
   if (!isoDate) return ''
   const [year, month, day] = isoDate.split('-')
   return `${day}-${month}-${year}`
+}
+
+const formatSalesDateTime = (isoDateTime) => {
+  if (!isoDateTime) return '—'
+  const date = new Date(isoDateTime)
+  if (Number.isNaN(date.getTime())) return '—'
+  const day = String(date.getDate()).padStart(2, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const year = date.getFullYear()
+  const time = date.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })
+  return `${day}-${month}-${year} ${time}`
 }
 const formatSalesMonth = (yearMonth) => {
   const [year, month] = yearMonth.split('-').map(Number)
@@ -339,6 +358,8 @@ function App() {
           ...DEFAULT_SALES_VISIBLE_COLUMNS,
           ...parsed,
           assigned_to: parsed.assigned_to ?? true,
+          created_by: parsed.created_by ?? true,
+          created_at: parsed.created_at ?? true,
         }
       }
       return DEFAULT_SALES_VISIBLE_COLUMNS
@@ -1439,9 +1460,9 @@ function App() {
 
       const headers = [
         'Sl. No.', 'Date', 'Receipt No.', 'Payor', 'Client', 'Mobile',
-        'Office', 'Plan', 'Expiry', 'Amount', 'Received', 'Refunded', 'CRE', 'Assigned To', 'Status',
+        'Office', 'Plan', 'Expiry', 'Amount', 'Received', 'Refunded', 'CRE', 'Assigned To', 'Created By', 'Status',
       ]
-      const columnWidths = [12, 18, 20, 20, 20, 19, 20, 21, 18, 19, 19, 19, 28, 28, 17]
+      const columnWidths = [11, 16, 18, 18, 18, 17, 18, 19, 16, 17, 17, 17, 25, 25, 22, 16]
       const widthsTotal = columnWidths.reduce((sum, width) => sum + width, 0)
       const scale = Math.min(1, (right - left) / widthsTotal)
       const widths = columnWidths.map((width) => width * scale)
@@ -1489,6 +1510,7 @@ function App() {
         `INR ${Number(entry.refund_amount || 0).toFixed(2)}`,
         `${entry.cre_name} / ${entry.cre_employee_id}`,
         entry.assigned_to_name ? `${entry.assigned_to_name} / ${entry.assigned_to_employee_id}` : '—',
+        entry.created_by_name || entry.created_by_username || '—',
         entry.payment_status,
       ]))
       const totals = displayedSalesEntries.reduce((summary, entry) => ({
@@ -1501,7 +1523,7 @@ function App() {
         `INR ${totals.amount.toFixed(2)}`,
         `INR ${totals.received.toFixed(2)}`,
         `INR ${totals.refunded.toFixed(2)}`,
-        '', '', '',
+        '', '', '', '',
       ], true)
       const netTotal = activeWorkspaceSection === 'refunds'
         ? -totals.refunded
@@ -1797,6 +1819,10 @@ function App() {
       entry.payment_method,
       entry.address,
       entry.receipt_number,
+      entry.cre_name,
+      entry.assigned_to_name,
+      entry.created_by_name,
+      entry.created_by_username,
     ].some((value) => String(value || '').toLocaleLowerCase().includes(normalizedSalesSearch))
   ))
   const salesEntriesForLocation = salesEntriesForSearch.filter((entry) => (
@@ -3450,6 +3476,8 @@ function App() {
                           {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
                           {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
                           {salesVisibleColumns.assigned_to && <TableCell>Assigned to</TableCell>}
+                          {salesVisibleColumns.created_by && <TableCell>Created by</TableCell>}
+                          {salesVisibleColumns.created_at && <TableCell>Created date & time</TableCell>}
                           {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
                           {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
                         </TableRow>
@@ -3505,6 +3533,16 @@ function App() {
                             {salesVisibleColumns.assigned_to && (
                               <TableCell>
                                 {entry.assigned_to_name ? `${entry.assigned_to_name} · ${entry.assigned_to_employee_id}` : '—'}
+                              </TableCell>
+                            )}
+                            {salesVisibleColumns.created_by && (
+                              <TableCell>
+                                {entry.created_by_name || entry.created_by_username || '—'}
+                              </TableCell>
+                            )}
+                            {salesVisibleColumns.created_at && (
+                              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                                {formatSalesDateTime(entry.created_at)}
                               </TableCell>
                             )}
                             {salesVisibleColumns.payment_status && (
@@ -3594,6 +3632,38 @@ function App() {
                         {salesEntryBeingEdited ? 'Edit sales entry' : 'Create sales entry'}
                       </DialogTitle>
                       <DialogContent dividers className="inventory-form-content">
+                        {salesEntryBeingEdited && (
+                          <Box
+                            sx={{
+                              p: 1.5,
+                              mb: 2,
+                              bgcolor: 'rgba(59, 130, 246, 0.08)',
+                              borderRadius: 1.5,
+                              border: '1px solid rgba(59, 130, 246, 0.25)',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: 2.5,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                Created by:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                {salesEntryBeingEdited.created_by_name || salesEntryBeingEdited.created_by_username || '—'}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                Created date & time:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                {formatSalesDateTime(salesEntryBeingEdited.created_at)}
+                              </Typography>
+                            </Box>
+                          </Box>
+                        )}
                         <Box className="inventory-form-grid">
                           <TextField
                             name="date"
