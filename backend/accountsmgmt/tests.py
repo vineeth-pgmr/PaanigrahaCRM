@@ -313,3 +313,46 @@ class SalesEntryApiTests(TestCase):
             ).status_code,
             403,
         )
+
+    def test_sales_entry_created_by_and_created_at_logged_in_admin(self):
+        from django.contrib.admin.sites import AdminSite
+        from accountsmgmt.admin import SalesEntryAdmin
+        from unittest.mock import MagicMock
+
+        # 1. Test via API creation
+        self.client.force_authenticate(self.sales_user)
+        response = self.client.post('/api/sales/', self.entry_data, format='json')
+        self.assertEqual(response.status_code, 201)
+
+        entry = SalesEntry.objects.get(pk=response.data['id'])
+        self.assertEqual(entry.created_by, self.sales_user)
+        self.assertIsNotNone(entry.created_at)
+
+        # 2. Test SalesEntryAdmin displays
+        admin_instance = SalesEntryAdmin(SalesEntry, AdminSite())
+        created_by_text = admin_instance.created_by_display(entry)
+        self.assertIn('sales-manager', created_by_text)
+
+        created_at_text = admin_instance.created_at_display(entry)
+        self.assertNotEqual(created_at_text, '—')
+        self.assertRegex(created_at_text, r'\d{2}-\d{2}-\d{4} \d{2}:\d{2} [AP]M')
+
+        # 3. Test admin save_model auto-assigns created_by if missing
+        new_entry = SalesEntry(
+            receipt_number='RCPT-ADMIN-01',
+            sale_date=date(2026, 11, 1),
+            payor_name='Admin Payor',
+            client_name='Admin Client',
+            mobile_number='9876543210',
+            office_location=self.office_location,
+            plan=self.plan,
+            plan_expiry_date=date(2027, 11, 1),
+            amount=Decimal('15000.00'),
+            amount_received=Decimal('15000.00'),
+            cre=self.cre,
+        )
+        fake_request = MagicMock()
+        fake_request.user = self.admin
+        admin_instance.save_model(fake_request, new_entry, form=None, change=False)
+        self.assertEqual(new_entry.created_by, self.admin)
+

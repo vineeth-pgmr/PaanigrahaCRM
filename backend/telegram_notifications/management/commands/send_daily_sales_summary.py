@@ -68,3 +68,4 @@ class Command(BaseCommand):
         else:
             self.stderr.write(self.style.ERROR(f"Failed to send daily sales summary to Telegram: {error}"))
             raise SystemExit(1)
+

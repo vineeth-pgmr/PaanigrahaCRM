@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -96,6 +97,14 @@ class SalesEntry(models.Model):
         null=True,
         blank=True,
         related_name='assigned_sales_entries',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_sales_entries',
+        help_text='User who created this sales entry.',
     )
     payment_status = models.CharField(
         max_length=10,

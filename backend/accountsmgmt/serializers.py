@@ -126,6 +126,25 @@ class SalesEntrySerializer(serializers.ModelSerializer):
         source='payment_method',
         read_only=True,
     )
+    created_by_id = serializers.IntegerField(
+        source='created_by.id',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_username = serializers.CharField(
+        source='created_by.username',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return None
+        full_name = obj.created_by.get_full_name().strip()
+        return full_name if full_name else obj.created_by.username
 
     class Meta:
         model = SalesEntry
@@ -155,10 +174,20 @@ class SalesEntrySerializer(serializers.ModelSerializer):
             'payment_status',
             'payment_method',
             'payment_method_display',
+            'created_by_id',
+            'created_by_username',
+            'created_by_name',
             'deleted_at',
             'created_at',
         )
-        read_only_fields = ('id', 'deleted_at', 'created_at')
+        read_only_fields = (
+            'id',
+            'deleted_at',
+            'created_at',
+            'created_by_id',
+            'created_by_username',
+            'created_by_name',
+        )
 
     @staticmethod
     def _expiry_date(sale_date, duration_months):

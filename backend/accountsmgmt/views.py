@@ -106,19 +106,22 @@ class SalesEntryListCreateView(generics.ListCreateAPIView):
             'cre__user',
             'assigned_to',
             'assigned_to__user',
+            'created_by',
         )
 
     def perform_create(self, serializer):
         user = self.request.user
+        extra_kwargs = {}
+        if user.is_authenticated:
+            extra_kwargs['created_by'] = user
         if not (user.is_staff or user.is_superuser):
             try:
                 profile = user.employee_profile
                 if profile.role == EmployeeProfile.Role.TEAM_LEADER and profile.office_location:
-                    serializer.save(office_location=profile.office_location)
-                    return
+                    extra_kwargs['office_location'] = profile.office_location
             except EmployeeProfile.DoesNotExist:
                 pass
-        serializer.save()
+        serializer.save(**extra_kwargs)
 
 
 class DeletedSalesEntryListView(generics.ListAPIView):
@@ -135,6 +138,7 @@ class DeletedSalesEntryListView(generics.ListAPIView):
             'cre__user',
             'assigned_to',
             'assigned_to__user',
+            'created_by',
         )
 
 
@@ -152,6 +156,7 @@ class SalesEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
             'cre__user',
             'assigned_to',
             'assigned_to__user',
+            'created_by',
         )
 
     def perform_update(self, serializer):
@@ -184,6 +189,7 @@ class RestoreSalesEntryView(APIView):
                 'cre__user',
                 'assigned_to',
                 'assigned_to__user',
+                'created_by',
             ),
             pk=pk,
         )

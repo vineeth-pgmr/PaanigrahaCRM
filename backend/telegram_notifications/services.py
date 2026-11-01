@@ -115,6 +115,13 @@ def format_sales_entry_message(entry) -> str:
     if assigned_display:
         lines.append(f"🤝 <b>Assigned To:</b> {assigned_display}")
 
+    if getattr(entry, 'created_by', None):
+        creator_name = (
+            entry.created_by.get_full_name().strip()
+            or entry.created_by.username
+        )
+        lines.append(f"✍️ <b>Created By:</b> {html.escape(creator_name)}")
+
     return "\n".join(lines)
 
 
@@ -229,6 +236,7 @@ def send_sales_entry_notification(sales_entry_id: int):
             'cre__user',
             'assigned_to',
             'assigned_to__user',
+            'created_by',
         ).get(pk=sales_entry_id)
     except SalesEntry.DoesNotExist:
         logger.warning(
