@@ -2837,6 +2837,8 @@ function App() {
                           <TableCell>Model no.</TableCell>
                           <TableCell>Serial no.</TableCell>
                           <TableCell>Assigned to</TableCell>
+                          {isAdministrator && <TableCell>Created by</TableCell>}
+                          {isAdministrator && <TableCell>Created date & time</TableCell>}
                           <TableCell align="right">Actions</TableCell>
                         </TableRow>
                       </TableHead>
@@ -2864,6 +2866,14 @@ function App() {
                             <TableCell>
                               {item.assigned_to.map((person) => person.full_name).join(', ') || '—'}
                             </TableCell>
+                            {isAdministrator && (
+                              <TableCell>{item.created_by_name || item.created_by_username || '—'}</TableCell>
+                            )}
+                            {isAdministrator && (
+                              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                                {formatSalesDateTime(item.created_at)}
+                              </TableCell>
+                            )}
                             <TableCell align="right">
                               <IconButton
                                 aria-label={`Edit inventory item ${item.index_no}`}
@@ -2885,14 +2895,14 @@ function App() {
                         ))}
                         {!inventoryLoading && !inventoryItems.length && (
                           <TableRow>
-                            <TableCell colSpan={10} align="center" className="table-empty">
+                            <TableCell colSpan={isAdministrator ? 12 : 10} align="center" className="table-empty">
                               No inventory items have been added yet.
                             </TableCell>
                           </TableRow>
                         )}
                         {inventoryLoading && !inventoryItems.length && (
                           <TableRow>
-                            <TableCell colSpan={10} align="center" className="table-empty">
+                            <TableCell colSpan={isAdministrator ? 12 : 10} align="center" className="table-empty">
                               Loading inventory…
                             </TableCell>
                           </TableRow>
@@ -2917,6 +2927,38 @@ function App() {
                         {inventoryItemBeingEdited ? 'Edit inventory item' : 'Add new inventory item'}
                       </DialogTitle>
                       <DialogContent dividers className="inventory-form-content">
+                        {inventoryItemBeingEdited && (
+                          <Box
+                            sx={{
+                              p: 1.5,
+                              mb: 2,
+                              bgcolor: 'rgba(59, 130, 246, 0.08)',
+                              borderRadius: 1.5,
+                              border: '1px solid rgba(59, 130, 246, 0.25)',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: 2.5,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                Created by:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                {inventoryItemBeingEdited.created_by_name || inventoryItemBeingEdited.created_by_username || '—'}
+                              </Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                Created date & time:
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                {formatSalesDateTime(inventoryItemBeingEdited.created_at)}
+                              </Typography>
+                            </Box>
+                          </Box>
+                        )}
                         <Box className="inventory-form-grid">
                           <TextField
                             name="purchase_date"
@@ -3664,8 +3706,9 @@ function App() {
                             </Box>
                           </Box>
                         )}
-                        <Box className="inventory-form-grid">
+                        <Box className="sales-compact-form-grid">
                           <TextField
+                            size="small"
                             name="date"
                             label="Date (DD-MM-YYYY)"
                             placeholder="DD-MM-YYYY"
@@ -3677,9 +3720,9 @@ function App() {
                               pattern: '\\d{2}-\\d{2}-\\d{4}',
                               title: 'Enter the date as DD-MM-YYYY',
                             }}
-                            helperText="Use DD-MM-YYYY"
                           />
                           <TextField
+                            size="small"
                             name="receipt_number"
                             label="Receipt no."
                             required
@@ -3687,26 +3730,7 @@ function App() {
                             inputProps={{ maxLength: 50 }}
                           />
                           <TextField
-                            name="payor_name"
-                            label="Payor name"
-                            required
-                            defaultValue={salesEntryBeingEdited?.payor_name || ''}
-                          />
-                          <TextField
-                            name="client_name"
-                            label="Client name"
-                            required
-                            defaultValue={salesEntryBeingEdited?.client_name || ''}
-                          />
-                          <TextField
-                            name="mobile_number"
-                            label="Mobile number"
-                            type="tel"
-                            required
-                            defaultValue={salesEntryBeingEdited?.mobile_number || ''}
-                            inputProps={{ maxLength: 20, pattern: '[+0-9() -]+' }}
-                          />
-                          <TextField
+                            size="small"
                             name="office_location_id"
                             label="Office location"
                             select
@@ -3728,10 +3752,34 @@ function App() {
                             ))}
                           </TextField>
                           <TextField
+                            size="small"
+                            name="payor_name"
+                            label="Payor name"
+                            required
+                            defaultValue={salesEntryBeingEdited?.payor_name || ''}
+                          />
+                          <TextField
+                            size="small"
+                            name="client_name"
+                            label="Client name"
+                            required
+                            defaultValue={salesEntryBeingEdited?.client_name || ''}
+                          />
+                          <TextField
+                            size="small"
+                            name="mobile_number"
+                            label="Mobile number"
+                            type="tel"
+                            required
+                            defaultValue={salesEntryBeingEdited?.mobile_number || ''}
+                            inputProps={{ maxLength: 20, pattern: '[+0-9() -]+' }}
+                          />
+                          <TextField
+                            size="small"
                             name="address"
                             label="Client address"
                             multiline
-                            rows={2}
+                            rows={1.5}
                             value={salesAddress}
                             onChange={(event) => setSalesAddress(event.target.value)}
                             placeholder="Enter client's address"
@@ -3739,6 +3787,7 @@ function App() {
                           />
                           <Box className="inventory-item-type-field">
                             <TextField
+                              size="small"
                               name="plan_id"
                               label="Plan chosen"
                               select
@@ -3777,10 +3826,10 @@ function App() {
                                 size="small"
                                 variant="text"
                                 onClick={openManageSalesPlans}
-                                startIcon={<PriceChangeOutlinedIcon sx={{ fontSize: '1rem !important' }} />}
-                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.75rem', mt: 0.5 }}
+                                startIcon={<PriceChangeOutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
                               >
-                                + Create new / Manage payment plans
+                                + Manage plans
                               </Button>
                             )}
                             {!salesPlans.some((plan) => (
@@ -3794,26 +3843,27 @@ function App() {
                             )}
                           </Box>
                           <TextField
+                            size="small"
                             name="plan_expiry_date"
-                            label="Plan expiry date (DD-MM-YYYY)"
+                            label="Plan expiry (DD-MM-YYYY)"
                             value={formatSalesDate(salesPlanExpiryDate)}
                             required={Boolean(selectedSalesPlan)}
                             InputProps={{ readOnly: true }}
                             slotProps={{ inputLabel: { shrink: true } }}
                           />
                           <TextField
+                            size="small"
                             name="amount"
                             label="Amount (INR)"
                             type="number"
                             value={selectedSalesPlan?.amount || ''}
                             required={Boolean(selectedSalesPlan)}
                             InputProps={{ readOnly: true }}
-                            helperText={selectedSalesPlan
-                              ? `${selectedSalesPlan.duration_months} month plan`
-                              : 'Select a plan to fill the amount.'}
+                            helperText={selectedSalesPlan ? `${selectedSalesPlan.duration_months} mo plan` : ''}
                             inputProps={{ min: 0, step: '0.01' }}
                           />
                           <TextField
+                            size="small"
                             name="cre_id"
                             label="CRE name & ID"
                             select
@@ -3831,12 +3881,12 @@ function App() {
                             ))}
                           </TextField>
                           <TextField
+                            size="small"
                             name="assigned_to_id"
                             label="Assigned to"
                             select
                             defaultValue={salesEntryBeingEdited?.assigned_to_id ?? ''}
                             slotProps={{ inputLabel: { shrink: true } }}
-                            helperText="Staff member assigned to this client"
                           >
                             <MenuItem value="">
                               <em>None / Unassigned</em>
@@ -3848,6 +3898,7 @@ function App() {
                             ))}
                           </TextField>
                           <TextField
+                            size="small"
                             name="payment_status"
                             label="Payment status"
                             select
@@ -3865,6 +3916,7 @@ function App() {
                           </TextField>
                           <Box className="inventory-item-type-field">
                             <TextField
+                              size="small"
                               name="payment_method"
                               label="Payment method"
                               select
@@ -3899,14 +3951,15 @@ function App() {
                                 size="small"
                                 variant="text"
                                 onClick={() => setPaymentMethodDialogOpen(true)}
-                                startIcon={<AddCircleOutlineRoundedIcon sx={{ fontSize: '1rem !important' }} />}
-                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.75rem', mt: 0.5 }}
+                                startIcon={<AddCircleOutlineRoundedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
                               >
-                                + Add new / Manage payment methods
+                                + Manage methods
                               </Button>
                             )}
                           </Box>
                           <TextField
+                            size="small"
                             name="amount_received"
                             label="Amount received (INR)"
                             type="number"
@@ -3918,16 +3971,10 @@ function App() {
                                 || salesPaymentStatus === 'unpaid',
                             }}
                             inputProps={{ min: 0, step: '0.01' }}
-                            helperText={salesPaymentStatus === 'refund'
-                              ? 'Enter the amount received before the refund.'
-                              : salesPaymentStatus === 'unpaid'
-                                ? 'No payment has been received.'
-                                : salesPaymentStatus === 'paid'
-                                  ? 'The full plan amount is received.'
-                                  : 'Enter the amount received so far.'}
                           />
                           {salesPaymentStatus === 'refund' ? (
                             <TextField
+                              size="small"
                               name="refund_amount"
                               label="Refund amount (INR)"
                               type="number"
@@ -4765,6 +4812,8 @@ function App() {
                           <TableCell>Office location</TableCell>
                           <TableCell>Department</TableCell>
                           <TableCell>Role</TableCell>
+                          {isAdministrator && <TableCell>Created by</TableCell>}
+                          {isAdministrator && <TableCell>Created date & time</TableCell>}
                           <TableCell align="right">Actions</TableCell>
                         </TableRow>
                       </TableHead>
@@ -4795,6 +4844,14 @@ function App() {
                                 {ROLE_LABELS[employee.role] || employee.role}
                               </span>
                             </TableCell>
+                            {isAdministrator && (
+                              <TableCell>{employee.created_by_name || employee.created_by_username || '—'}</TableCell>
+                            )}
+                            {isAdministrator && (
+                              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                                {formatSalesDateTime(employee.created_at)}
+                              </TableCell>
+                            )}
                             <TableCell align="right">
                               <IconButton
                                 aria-label={`View ${employee.full_name}`}
@@ -4865,7 +4922,7 @@ function App() {
                         ))}
                         {!directoryEmployees.length && (
                           <TableRow>
-                            <TableCell colSpan={8} align="center" className="table-empty">
+                            <TableCell colSpan={isAdministrator ? 10 : 8} align="center" className="table-empty">
                               No {directoryTitle.toLocaleLowerCase()} found.
                             </TableCell>
                           </TableRow>
@@ -5166,6 +5223,8 @@ function App() {
                   ['Basic salary', employeeBeingViewed.basic_salary ?? '—'],
                   ['Office location', employeeBeingViewed.office_location || '—'],
                   ['Department', employeeBeingViewed.department || '—'],
+                  ['Created by', employeeBeingViewed.created_by_name || employeeBeingViewed.created_by_username || '—'],
+                  ['Created date & time', formatSalesDateTime(employeeBeingViewed.created_at)],
                 ].map(([label, value]) => (
                   <Box
                     className={`employee-view-field${[

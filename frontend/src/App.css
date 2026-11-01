@@ -911,6 +911,24 @@
   gap: 14px;
 }
 
+.sales-compact-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+@media (max-width: 800px) {
+  .sales-compact-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .sales-compact-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .inventory-assignee-field {
   grid-column: 1 / -1;
 }

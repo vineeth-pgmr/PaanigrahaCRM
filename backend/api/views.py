@@ -115,6 +115,7 @@ def get_managed_employee(pk, user):
         'user',
         'office_location',
         'department',
+        'created_by',
     )
     if user_role(user) != EmployeeProfile.Role.ADMIN:
         queryset = queryset.exclude(
@@ -413,7 +414,10 @@ class EmployeeRegistrationView(APIView):
         serializer = EmployeeRegistrationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
-        employee = EmployeeProfile.objects.get(user=user)
+        employee = EmployeeProfile.objects.select_related('created_by').get(user=user)
+        if not employee.created_by and request.user.is_authenticated:
+            employee.created_by = request.user
+            employee.save(update_fields=['created_by'])
         record_employee_management_event(
             employee,
             request.user if request.user.is_authenticated else user,
@@ -506,6 +510,7 @@ class EmployeeListView(generics.ListAPIView):
             'user',
             'office_location',
             'department',
+            'created_by',
         )
         if user_role(self.request.user) != EmployeeProfile.Role.ADMIN:
             queryset = queryset.exclude(
@@ -530,9 +535,17 @@ class InventoryItemListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         return InventoryItem.objects.select_related(
             'office_location',
+            'created_by',
         ).prefetch_related(
             'assigned_to',
         )
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        extra_kwargs = {}
+        if user.is_authenticated:
+            extra_kwargs['created_by'] = user
+        serializer.save(**extra_kwargs)
 
 
 class InventoryItemDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -540,6 +553,7 @@ class InventoryItemDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [CanManageInventory]
     queryset = InventoryItem.objects.select_related(
         'office_location',
+        'created_by',
     ).prefetch_related(
         'assigned_to',
     )
@@ -706,7 +720,10 @@ class ManagedEmployeeCreateView(APIView):
         if role not in (EmployeeProfile.Role.ADMIN, EmployeeProfile.Role.MANAGER):
             raise PermissionDenied('Only administrators and managers can create accounts.')
 
-        serializer = EmployeeCreationSerializer(data=request.data)
+        serializer = EmployeeCreationSerializer(
+            data=request.data,
+            context={'request': request},
+        )
         serializer.is_valid(raise_exception=True)
         if (
             role != EmployeeProfile.Role.ADMIN
@@ -740,7 +757,10 @@ class ManagedEmployeeCreateView(APIView):
             raise PermissionDenied('Managers can create employees and team leaders only.')
 
         user = serializer.save()
-        employee = EmployeeProfile.objects.get(user=user)
+        employee = EmployeeProfile.objects.select_related('created_by').get(user=user)
+        if not employee.created_by and request.user.is_authenticated:
+            employee.created_by = request.user
+            employee.save(update_fields=['created_by'])
         record_employee_management_event(
             employee,
             request.user,

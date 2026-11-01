@@ -57,6 +57,25 @@ class InventoryItemSerializer(serializers.ModelSerializer):
         write_only=True,
     )
     assigned_to = serializers.SerializerMethodField()
+    created_by_id = serializers.IntegerField(
+        source='created_by.id',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_username = serializers.CharField(
+        source='created_by.username',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return None
+        full_name = obj.created_by.get_full_name().strip()
+        return full_name if full_name else obj.created_by.username
 
     class Meta:
         model = InventoryItem
@@ -73,10 +92,21 @@ class InventoryItemSerializer(serializers.ModelSerializer):
             'serial_number',
             'assigned_employee_ids',
             'assigned_to',
+            'created_by_id',
+            'created_by_username',
+            'created_by_name',
             'created_at',
             'updated_at',
         )
-        read_only_fields = ('id', 'index_no', 'created_at', 'updated_at')
+        read_only_fields = (
+            'id',
+            'index_no',
+            'created_by_id',
+            'created_by_username',
+            'created_by_name',
+            'created_at',
+            'updated_at',
+        )
 
     def validate_purchase_date(self, value):
         if value > date.today():
@@ -135,6 +165,25 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         read_only=True,
         default='',
     )
+    created_by_id = serializers.IntegerField(
+        source='created_by.id',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_username = serializers.CharField(
+        source='created_by.username',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    created_by_name = serializers.SerializerMethodField()
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return None
+        full_name = obj.created_by.get_full_name().strip()
+        return full_name if full_name else obj.created_by.username
 
     class Meta:
         model = EmployeeProfile
@@ -172,6 +221,10 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
             'date_of_leaving',
             'basic_salary',
             'profile_picture',
+            'created_by_id',
+            'created_by_username',
+            'created_by_name',
+            'created_at',
         )
 
     def __init__(self, *args, **kwargs):
@@ -737,6 +790,8 @@ class EmployeeCreationSerializer(serializers.Serializer):
             last_name=last_name,
             is_staff=role == EmployeeProfile.Role.ADMIN,
         )
+        request = self.context.get('request')
+        creator = getattr(request, 'user', None) if request and request.user.is_authenticated else None
         EmployeeProfile.objects.create(
             user=user,
             full_name=full_name,
@@ -745,6 +800,7 @@ class EmployeeCreationSerializer(serializers.Serializer):
             can_manage_inventory=can_manage_inventory,
             can_manage_sales=can_manage_sales,
             profile_picture=profile_picture,
+            created_by=creator,
             **validated_data,
         )
         return user

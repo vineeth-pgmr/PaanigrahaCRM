@@ -97,6 +97,15 @@ class EmployeeProfile(models.Model):
         validators=[MinValueValidator(0)],
     )
     deleted_at = models.DateTimeField(blank=True, null=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='created_employee_profiles',
+        help_text='User who created this employee profile.',
+    )
+    created_at = models.DateTimeField(default=timezone.now)
     profile_picture = models.ImageField(
         upload_to='employee_photos/',
         blank=True,
@@ -205,6 +214,14 @@ class InventoryItem(models.Model):
         EmployeeProfile,
         blank=True,
         related_name='inventory_items',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='created_inventory_items',
+        help_text='User who created this inventory item.',
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
