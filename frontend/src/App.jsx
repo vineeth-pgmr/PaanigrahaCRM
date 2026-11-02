@@ -469,8 +469,8 @@ function App() {
 
   // Leave Management
   const [leaveMatrix, setLeaveMatrix] = useState(null)
-  const [leaveMatrixYear, setLeaveMatrixYear] = useState(TODAY.getFullYear())
-  const [leaveMatrixMonth, setLeaveMatrixMonth] = useState(TODAY.getMonth() + 1)
+  const [leaveMatrixYear, setLeaveMatrixYear] = useState(new Date().getFullYear())
+  const [leaveMatrixMonth, setLeaveMatrixMonth] = useState(new Date().getMonth() + 1)
   const [leaveMatrixLoading, setLeaveMatrixLoading] = useState(false)
   const [leaveMatrixSearch, setLeaveMatrixSearch] = useState('')
   const [leaveMatrixOfficeFilter, setLeaveMatrixOfficeFilter] = useState('')
@@ -1003,31 +1003,38 @@ function App() {
   }
 
   const resetToCurrentMonth = () => {
-    const y = TODAY.getFullYear()
-    const m = TODAY.getMonth() + 1
-    setLeaveMatrixYear(y)
-    setLeaveMatrixMonth(m)
+    const now = new Date()
+    setLeaveMatrixYear(now.getFullYear())
+    setLeaveMatrixMonth(now.getMonth() + 1)
   }
 
   useEffect(() => {
     if (!token) return undefined
     fetchNotifications()
-    const interval = setInterval(fetchNotifications, 20000)
-    return () => clearInterval(interval)
+    const handleVisibilityChange = () => {
+      if (!document.hidden) fetchNotifications()
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchNotifications()
+    }, 45000)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [token, fetchNotifications])
 
   useEffect(() => {
     if (!token) return undefined
     fetchLeaveSummary()
-    fetchLeaveAuthorities()
-  }, [token, fetchLeaveSummary, fetchLeaveAuthorities])
+  }, [token, fetchLeaveSummary])
 
   useEffect(() => {
     if (!token || activeWorkspaceSection !== 'leaves') return undefined
     fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
     fetchLeaveRequests()
-    fetchLeaveSummary()
-  }, [token, activeWorkspaceSection, leaveMatrixYear, leaveMatrixMonth, fetchLeaveMatrix, fetchLeaveRequests, fetchLeaveSummary])
+    fetchLeaveAuthorities()
+  }, [token, activeWorkspaceSection, leaveMatrixYear, leaveMatrixMonth, fetchLeaveMatrix, fetchLeaveRequests, fetchLeaveAuthorities])
 
   const showNotice = (message, severity = 'success') => {
     setNotice({ open: true, message, severity })
@@ -5442,42 +5449,18 @@ function App() {
                                             className={`matrix-td matrix-cell${day.is_weekend ? ' weekend' : ''}${day.is_today ? ' today-cell' : ''}`}
                                           >
                                             {leave ? (
-                                              <Tooltip
-                                                arrow
-                                                title={
-                                                  <Box sx={{ p: 0.5 }}>
-                                                    <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                                                      {emp.full_name} · {leave.status_label}
-                                                    </Typography>
-                                                    <Typography variant="body2">
-                                                      {leave.leave_type_label} ({leave.duration_type === 'half' ? leave.half_day_period_label : 'Full Day'})
-                                                    </Typography>
-                                                    <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.9 }}>
-                                                      Reason: {leave.reason}
-                                                    </Typography>
-                                                    {leave.recommending_authority && (
-                                                      <Typography variant="caption" sx={{ display: 'block' }}>
-                                                        Recommender: {leave.recommending_authority}
-                                                      </Typography>
-                                                    )}
-                                                    {leave.approving_authority && (
-                                                      <Typography variant="caption" sx={{ display: 'block' }}>
-                                                        Approver: {leave.approving_authority}
-                                                      </Typography>
-                                                    )}
-                                                  </Box>
-                                                }
+                                              <span
+                                                className={`leave-pill ${
+                                                  leave.duration_type === 'half'
+                                                    ? `pill-half pill-half-${leave.half_day_period || 'morning'}`
+                                                    : `pill-${leave.status}`
+                                                }`}
+                                                title={`${emp.full_name} · ${leave.status_label}\nType: ${leave.leave_type_label} (${leave.duration_type === 'half' ? (leave.half_day_period_label || 'Half Day') : 'Full Day'})\nReason: ${leave.reason || 'None'}${leave.recommending_authority ? `\nRecommender: ${leave.recommending_authority}` : ''}${leave.approving_authority ? `\nApprover: ${leave.approving_authority}` : ''}`}
                                               >
-                                                {leave.duration_type === 'half' ? (
-                                                  <span className={`leave-pill pill-half pill-half-${leave.half_day_period || 'morning'}`}>
-                                                    ½{leave.half_day_period === 'afternoon' ? 'P' : 'A'}
-                                                  </span>
-                                                ) : (
-                                                  <span className={`leave-pill pill-${leave.status}`}>
-                                                    {leave.leave_type === 'casual' ? 'CL' : leave.leave_type === 'sick' ? 'SL' : leave.leave_type === 'annual' ? 'PL' : 'LV'}
-                                                  </span>
-                                                )}
-                                              </Tooltip>
+                                                {leave.duration_type === 'half'
+                                                  ? `½${leave.half_day_period === 'afternoon' ? 'P' : 'A'}`
+                                                  : (leave.leave_type === 'casual' ? 'CL' : leave.leave_type === 'sick' ? 'SL' : leave.leave_type === 'annual' ? 'PL' : 'LV')}
+                                              </span>
                                             ) : null}
                                           </td>
                                         )

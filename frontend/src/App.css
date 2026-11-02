@@ -2517,15 +2517,16 @@
 }
 
 .navbar-notification-btn.bell-ringing svg {
-  animation: bell-ring 2s infinite ease-in-out;
+  animation: bell-ring 1.8s ease-in-out 3;
   transform-origin: top center;
   color: #4343e0;
+  will-change: transform;
 }
 
 @keyframes bell-ring {
   0%, 100% { transform: rotate(0); }
-  5% { transform: rotate(15deg); }
-  10% { transform: rotate(-15deg); }
+  5% { transform: rotate(14deg); }
+  10% { transform: rotate(-14deg); }
   15% { transform: rotate(10deg); }
   20% { transform: rotate(-10deg); }
   25% { transform: rotate(6deg); }
@@ -2537,19 +2538,18 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   background-color: #00d26a;
   border-radius: 50%;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 6px rgba(0, 210, 106, 0.9);
-  animation: pulse-green-dot 1.8s infinite;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 5px rgba(0, 210, 106, 0.7);
 }
 
-@keyframes pulse-green-dot {
-  0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 210, 106, 0.75); }
-  70% { transform: scale(1.15); box-shadow: 0 0 0 6px rgba(0, 210, 106, 0); }
-  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(0, 210, 106, 0); }
+@media (prefers-reduced-motion: reduce) {
+  .navbar-notification-btn.bell-ringing svg {
+    animation: none !important;
+  }
 }
 
 .notification-popover-paper {
