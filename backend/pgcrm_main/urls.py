@@ -11,5 +11,7 @@ urlpatterns = [
     path('djnagoadmin/', admin.site.urls),
     path('api/', include('api.urls')),
     path('api/', include('accountsmgmt.urls')),
+    path('api/', include('notifications.urls')),
+    path('api/', include('leavemgmt.urls')),
     re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT}),
 ]

@@ -1,0 +1,189 @@
+from datetime import date, timedelta
+from decimal import Decimal
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from api.models import EmployeeProfile, OrganizationOption
+from .models import LeaveAuthorityConfig, LeaveRequest
+
+User = get_user_model()
+
+
+class LeaveManagementTests(TestCase):
+    def setUp(self):
+        self.office = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+            name='Kozhikode',
+        )
+        self.dept = OrganizationOption.Category.DEPARTMENT
+        self.department = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.DEPARTMENT,
+            name='Development',
+        )
+
+        # Admin user
+        self.admin_user = User.objects.create_superuser(username='adminuser', password='password123')
+        self.admin_profile = EmployeeProfile.objects.create(
+            user=self.admin_user,
+            employee_id='ADM001',
+            full_name='Admin Boss',
+            designation='General Manager',
+            role=EmployeeProfile.Role.ADMIN,
+            office_location=self.office,
+            department=self.department,
+            date_of_birth=date(1985, 1, 1),
+            phone_number='9876543210',
+        )
+
+        # Recommending authority (Team Leader)
+        self.tl_user = User.objects.create_user(username='teamlead', password='password123')
+        self.tl_profile = EmployeeProfile.objects.create(
+            user=self.tl_user,
+            employee_id='TL001',
+            full_name='Lead Asha',
+            designation='Team Lead',
+            role=EmployeeProfile.Role.TEAM_LEADER,
+            office_location=self.office,
+            department=self.department,
+            date_of_birth=date(1990, 5, 10),
+            phone_number='9876543211',
+        )
+
+        # Approving authority (Manager)
+        self.mgr_user = User.objects.create_user(username='manager1', password='password123')
+        self.mgr_profile = EmployeeProfile.objects.create(
+            user=self.mgr_user,
+            employee_id='MGR001',
+            full_name='Manager Rahul',
+            designation='Operations Manager',
+            role=EmployeeProfile.Role.MANAGER,
+            office_location=self.office,
+            department=self.department,
+            date_of_birth=date(1988, 3, 15),
+            phone_number='9876543212',
+        )
+
+        # Staff employee
+        self.emp_user = User.objects.create_user(username='staffjohn', password='password123')
+        self.emp_profile = EmployeeProfile.objects.create(
+            user=self.emp_user,
+            employee_id='EMP001',
+            full_name='John Doe',
+            designation='Software Engineer',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            office_location=self.office,
+            department=self.department,
+            date_of_birth=date(1995, 8, 20),
+            phone_number='9876543213',
+        )
+
+        # Configure Leave Authority
+        LeaveAuthorityConfig.objects.create(
+            recommending_authority=self.tl_profile,
+            approving_authority=self.mgr_profile,
+            is_global_default=True,
+        )
+
+        self.client = APIClient()
+
+    def test_apply_full_day_leave(self):
+        self.client.force_authenticate(user=self.emp_user)
+        today = date.today()
+        payload = {
+            'leave_type': 'casual',
+            'duration_type': 'full',
+            'start_date': str(today + timedelta(days=2)),
+            'end_date': str(today + timedelta(days=3)),
+            'reason': 'Family gathering',
+        }
+        response = self.client.post('/api/leave-requests/', payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['status'], 'pending')
+        self.assertEqual(response.data['total_days'], '2.0')
+        self.assertEqual(response.data['recommending_authority_id'], self.tl_profile.id)
+        self.assertEqual(response.data['approving_authority_id'], self.mgr_profile.id)
+
+    def test_apply_half_day_leave(self):
+        self.client.force_authenticate(user=self.emp_user)
+        today = date.today()
+        payload = {
+            'leave_type': 'sick',
+            'duration_type': 'half',
+            'half_day_period': 'morning',
+            'start_date': str(today + timedelta(days=1)),
+            'reason': 'Doctor appointment',
+        }
+        response = self.client.post('/api/leave-requests/', payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['status'], 'pending')
+        self.assertEqual(response.data['total_days'], '0.5')
+        self.assertEqual(response.data['half_day_period'], 'morning')
+
+    def test_recommendation_and_approval_workflow(self):
+        # 1. Employee applies
+        self.client.force_authenticate(user=self.emp_user)
+        today = date.today()
+        leave = LeaveRequest.objects.create(
+            employee=self.emp_profile,
+            leave_type='casual',
+            duration_type='full',
+            start_date=today + timedelta(days=5),
+            end_date=today + timedelta(days=5),
+            total_days=Decimal('1.0'),
+            reason='Personal work',
+            recommending_authority=self.tl_profile,
+            approving_authority=self.mgr_profile,
+            status=LeaveRequest.Status.PENDING,
+        )
+
+        # 2. Recommending Authority recommends
+        self.client.force_authenticate(user=self.tl_user)
+        rec_res = self.client.post(
+            f'/api/leave-requests/{leave.id}/recommend/',
+            {'remarks': 'Recommended for approval'},
+            format='json',
+        )
+        self.assertEqual(rec_res.status_code, status.HTTP_200_OK)
+        leave.refresh_from_db()
+        self.assertEqual(leave.status, LeaveRequest.Status.RECOMMENDED)
+        self.assertEqual(leave.recommended_by, self.tl_user)
+
+        # 3. Approving Authority approves
+        self.client.force_authenticate(user=self.mgr_user)
+        appr_res = self.client.post(
+            f'/api/leave-requests/{leave.id}/approve/',
+            {'remarks': 'Approved, have a nice time'},
+            format='json',
+        )
+        self.assertEqual(appr_res.status_code, status.HTTP_200_OK)
+        leave.refresh_from_db()
+        self.assertEqual(leave.status, LeaveRequest.Status.APPROVED)
+        self.assertEqual(leave.approved_by, self.mgr_user)
+
+    def test_leave_matrix_endpoint(self):
+        self.client.force_authenticate(user=self.emp_user)
+        today = date.today()
+        # Create an approved leave
+        LeaveRequest.objects.create(
+            employee=self.emp_profile,
+            leave_type='casual',
+            duration_type='full',
+            start_date=today,
+            end_date=today,
+            total_days=Decimal('1.0'),
+            reason='Trip',
+            status=LeaveRequest.Status.APPROVED,
+        )
+        response = self.client.get(f'/api/leave-matrix/?year={today.year}&month={today.month}')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('current_month', response.data)
+        self.assertIn('next_month', response.data)
+        self.assertIn('employees', response.data)
+        self.assertTrue(len(response.data['employees']) >= 1)
+
+        # Verify today has the leave entry in employee's leaves map
+        john = next(e for e in response.data['employees'] if e['id'] == self.emp_profile.id)
+        self.assertIn(today.strftime('%Y-%m-%d'), john['leaves'])
+        self.assertEqual(john['leaves'][today.strftime('%Y-%m-%d')]['status'], 'approved')

@@ -60,6 +60,8 @@ INSTALLED_APPS = [
     'api',
     'accountsmgmt',
     'telegram_notifications',
+    'notifications',
+    'leavemgmt',
 ]
 
 MIDDLEWARE = [
