@@ -2034,8 +2034,9 @@ function App() {
     name: inventoryItemTypeLabel(type.name),
     count: items.filter((item) => item.item_type === type.name).length,
   }))
-  const isAllEmployeesDirectory = !isAccountsDepartment && (
-    activeWorkspaceSection === 'employees' || activeWorkspaceSection === 'dashboard'
+  const isAllEmployeesDirectory = (
+    activeWorkspaceSection === 'employees'
+    || (!isAccountsDepartment && activeWorkspaceSection === 'dashboard')
   )
   const directorySource = activeWorkspaceSection === 'disabled'
     ? disabledEmployees
@@ -2118,7 +2119,7 @@ function App() {
                 Inventory Mgmt
               </Button>
             )}
-            {canManageEmployeeDirectory && !isAccountsDepartment && (
+            {canManageEmployeeDirectory && (
               <>
                 <Button
                   className="navbar-employee-management navbar-employee-directory-management"
@@ -2235,7 +2236,7 @@ function App() {
             >
               Dashboard
             </Button>
-            {canManageAccounts && !isAdministrator && !isAccountsDepartment && (
+            {canManageAccounts && !isAdministrator && (
               <Button
                 className="sidebar-nav-item"
                 onClick={() => {
@@ -2305,7 +2306,7 @@ function App() {
                 </Button>
               </>
             )}
-            {canManageEmployeeDirectory && !isAccountsDepartment && (
+            {canManageEmployeeDirectory && (
               <>
                 <Typography className="sidebar-section-label sidebar-directory-label">
                   DIRECTORY
@@ -2365,10 +2366,10 @@ function App() {
       {token ? (
         <Box
           component="main"
-          className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}${isAccountsDepartment || activeWorkspaceSection === 'dashboard' ? ' dashboard-compact-page' : ''}`}
+          className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' dashboard-compact-page' : ''}`}
         >
           {(canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales) && (
-            <Box className={`management-layout${canManageEmployeeDirectory && !isAccountsDepartment ? ' admin-dashboard' : ''}${isAccountsDepartment ? ' accounts-dashboard-layout' : ''}`}>
+            <Box className={`management-layout${canManageEmployeeDirectory && (!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') ? ' admin-dashboard' : ''}${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-dashboard-layout' : ''}`}>
               {![
                 'inventory',
                 'sales',
@@ -2376,31 +2377,31 @@ function App() {
                 'refunds',
                 'sales-deleted',
               ].includes(activeWorkspaceSection) && (
-                <Box className={`management-intro${isAccountsDepartment ? ' accounts-management-intro' : ''}`} id="dashboard">
-                  <Box className={isAccountsDepartment ? 'accounts-intro-left' : undefined}>
+                <Box className={`management-intro${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-management-intro' : ''}`} id="dashboard">
+                  <Box className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-intro-left' : undefined}>
                     <span className="auth-kicker">
-                      {isAccountsDepartment
+                      {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
                         ? 'ACCOUNTS WORKSPACE'
                         : currentEmployee?.role === 'admin'
                           ? 'ADMINISTRATION'
                           : 'TEAM MANAGEMENT'}
                     </span>
-                    <Typography component="h1" className={isAccountsDepartment ? 'accounts-dashboard-title' : undefined}>
-                      {isAccountsDepartment ? (
+                    <Typography component="h1" className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-dashboard-title' : undefined}>
+                      {isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? (
                         <>Accounts &amp; Sales <span>Dashboard.</span></>
                       ) : (
                         <>Build a team<br />that <span>belongs.</span></>
                       )}
                     </Typography>
                   </Box>
-                  <Typography className={`management-description${isAccountsDepartment ? ' accounts-intro-desc' : ''}`}>
-                    {isAccountsDepartment
+                  <Typography className={`management-description${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-intro-desc' : ''}`}>
+                    {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
                       ? 'Review sales performance, track collections, and manage client payments.'
                       : canManageAccounts
                         ? 'Create an account with the right role and make it easy for your team to get started.'
                         : 'Browse employee records and manage account access from one place.'}
                   </Typography>
-                  {canManageAccounts && !isAccountsDepartment && (
+                  {canManageAccounts && (!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (
                     <Box className="management-role-note">
                       <span className="role-note-icon"><Groups2OutlinedIcon /></span>
                       <span>
@@ -2416,17 +2417,7 @@ function App() {
                 </Box>
               )}
 
-              {canManageAccounts
-                && !isAccountsDepartment
-                && ![
-                  'inventory',
-                  'sales',
-                  'partial-payments',
-                  'refunds',
-                  'sales-deleted',
-                  'login-history',
-                  'employee-activity',
-                ].includes(activeWorkspaceSection) && (
+              {canManageAccounts && (
                 <CreateFormContainer
                   open={createEmployeeOpen}
                   onClose={closeCreateEmployeeDialog}
@@ -4649,7 +4640,6 @@ function App() {
               )}
 
               {canManageEmployeeDirectory
-                && !isAccountsDepartment
                 && ![
                   'inventory',
                   'sales',
@@ -4660,7 +4650,7 @@ function App() {
                   'employee-activity',
                 ].includes(activeWorkspaceSection) && (
                 <>
-                {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && (
+                {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && !isAccountsDepartment && (
                 <Box className="admin-summary-grid" aria-label="Employee statistics">
                   {!isTeamLeader && (
                     <Box className="admin-summary-card admin-all-locations-card">
@@ -4789,7 +4779,7 @@ function App() {
                   )}
                 </Box>
                 )}
-                {(!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
+                {(!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
                 <Box className="employee-table-card" id="employees-directory">
                   <Box className="employee-table-heading">
                     <Box>
