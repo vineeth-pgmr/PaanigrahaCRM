@@ -23,36 +23,61 @@ def resolve_authorities_for_employee(employee):
     """
     Finds the designated recommending and approving authorities for an employee.
     Priority:
-    1. Matching department configuration
-    2. Matching office location configuration
+    1. Matching office location configuration (e.g. Kozhikode office)
+    2. Matching department configuration
     3. Global default configuration
     4. First available configuration or fallback to admin
     """
-    if employee.department:
-        dept_config = LeaveAuthorityConfig.objects.filter(department=employee.department).first()
-        if dept_config and (dept_config.recommending_authority or dept_config.approving_authority):
-            return dept_config.recommending_authority, dept_config.approving_authority
+    rec_auth = None
+    appr_auth = None
 
+    # 1. Matching office location configuration
     if employee.office_location:
         loc_config = LeaveAuthorityConfig.objects.filter(office_location=employee.office_location).first()
-        if loc_config and (loc_config.recommending_authority or loc_config.approving_authority):
-            return loc_config.recommending_authority, loc_config.approving_authority
+        if loc_config:
+            if loc_config.recommending_authority:
+                rec_auth = loc_config.recommending_authority
+            if loc_config.approving_authority:
+                appr_auth = loc_config.approving_authority
 
-    default_config = LeaveAuthorityConfig.objects.filter(is_global_default=True).first()
-    if default_config and (default_config.recommending_authority or default_config.approving_authority):
-        return default_config.recommending_authority, default_config.approving_authority
+    # 2. Matching department configuration if either authority is still unset
+    if (not rec_auth or not appr_auth) and employee.department:
+        dept_config = LeaveAuthorityConfig.objects.filter(department=employee.department).first()
+        if dept_config:
+            if not rec_auth and dept_config.recommending_authority:
+                rec_auth = dept_config.recommending_authority
+            if not appr_auth and dept_config.approving_authority:
+                appr_auth = dept_config.approving_authority
 
-    any_config = LeaveAuthorityConfig.objects.first()
-    if any_config:
-        return any_config.recommending_authority, any_config.approving_authority
+    # 3. Global default configuration if either authority is still unset
+    if not rec_auth or not appr_auth:
+        default_config = LeaveAuthorityConfig.objects.filter(is_global_default=True).first()
+        if default_config:
+            if not rec_auth and default_config.recommending_authority:
+                rec_auth = default_config.recommending_authority
+            if not appr_auth and default_config.approving_authority:
+                appr_auth = default_config.approving_authority
 
-    # If no config is set, find an admin employee profile as fallback
-    admin_profile = EmployeeProfile.objects.filter(
-        role=EmployeeProfile.Role.ADMIN,
-        user__is_active=True,
-        deleted_at__isnull=True,
-    ).first()
-    return admin_profile, admin_profile
+    # 4. Fallback to any configured authority or admin profile
+    if not rec_auth or not appr_auth:
+        any_config = LeaveAuthorityConfig.objects.exclude(
+            recommending_authority__isnull=True,
+            approving_authority__isnull=True,
+        ).first()
+        if any_config:
+            rec_auth = rec_auth or any_config.recommending_authority
+            appr_auth = appr_auth or any_config.approving_authority
+
+    if not rec_auth or not appr_auth:
+        admin_profile = EmployeeProfile.objects.filter(
+            role=EmployeeProfile.Role.ADMIN,
+            user__is_active=True,
+            deleted_at__isnull=True,
+        ).first()
+        rec_auth = rec_auth or admin_profile
+        appr_auth = appr_auth or admin_profile
+
+    return rec_auth, appr_auth
 
 
 class LeaveRequestListCreateView(APIView):
@@ -522,23 +547,51 @@ class LeaveAuthorityConfigView(APIView):
             'available_authorities': auth_options,
         })
 
-    def post(self, request):
+    def post(self, request, pk=None):
         if not (user_role(request.user) == EmployeeProfile.Role.ADMIN or request.user.is_staff):
             raise PermissionDenied('Only administrators can configure leave authorities.')
 
-        config_id = request.data.get('id')
+        config_id = pk or request.data.get('id')
+        office_location_id = request.data.get('office_location_id')
+        is_global = request.data.get('is_global_default')
+
+        # Auto-match existing config for the same office or global default if id not passed
+        if not config_id:
+            if is_global:
+                existing = LeaveAuthorityConfig.objects.filter(is_global_default=True).first()
+                if existing:
+                    config_id = existing.id
+            elif office_location_id:
+                existing = LeaveAuthorityConfig.objects.filter(office_location_id=office_location_id).first()
+                if existing:
+                    config_id = existing.id
+
         if config_id:
             instance = get_object_or_404(LeaveAuthorityConfig, pk=config_id)
             serializer = LeaveAuthorityConfigSerializer(instance, data=request.data, partial=True)
         else:
-            # If creating global default, ensure existing ones are unmarked
-            if request.data.get('is_global_default'):
+            if is_global:
                 LeaveAuthorityConfig.objects.filter(is_global_default=True).update(is_global_default=False)
             serializer = LeaveAuthorityConfigSerializer(data=request.data)
 
         serializer.is_valid(raise_exception=True)
         saved = serializer.save()
-        return Response(LeaveAuthorityConfigSerializer(saved).data, status=status.HTTP_200_OK if config_id else status.HTTP_201_CREATED)
+        return Response(
+            LeaveAuthorityConfigSerializer(saved).data,
+            status=status.HTTP_200_OK if config_id else status.HTTP_201_CREATED,
+        )
+
+    def delete(self, request, pk=None):
+        if not (user_role(request.user) == EmployeeProfile.Role.ADMIN or request.user.is_staff):
+            raise PermissionDenied('Only administrators can configure leave authorities.')
+
+        config_id = pk or request.data.get('id') or request.query_params.get('id')
+        if not config_id:
+            raise ValidationError({'detail': 'Config ID is required for deletion.'})
+
+        instance = get_object_or_404(LeaveAuthorityConfig, pk=config_id)
+        instance.delete()
+        return Response({'status': 'deleted', 'id': config_id}, status=status.HTTP_200_OK)
 
 
 class LeaveSummaryView(APIView):

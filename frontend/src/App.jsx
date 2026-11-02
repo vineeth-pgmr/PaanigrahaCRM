@@ -74,6 +74,8 @@ import HowToRegOutlinedIcon from '@mui/icons-material/HowToRegOutlined'
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined'
+import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined'
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined'
 import './App.css'
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
@@ -494,8 +496,12 @@ function App() {
   const [leaveBeingRejected, setLeaveBeingRejected] = useState(null)
   const [rejectionReasonInput, setRejectionReasonInput] = useState('')
   const [authorityConfigOpen, setAuthorityConfigOpen] = useState(false)
+  const [editingAuthorityConfig, setEditingAuthorityConfig] = useState(null)
+  const [selectedAuthorityScope, setSelectedAuthorityScope] = useState('office')
+  const [selectedAuthorityOfficeId, setSelectedAuthorityOfficeId] = useState('')
   const [selectedRecommenderId, setSelectedRecommenderId] = useState('')
   const [selectedApproverId, setSelectedApproverId] = useState('')
+  const [deletingAuthorityConfig, setDeletingAuthorityConfig] = useState(null)
 
   useEffect(() => () => {
     if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
@@ -704,6 +710,13 @@ function App() {
     setLeaveRequests([])
     setLeaveSummary(null)
     setLeaveAuthorities(null)
+    setAuthorityConfigOpen(false)
+    setEditingAuthorityConfig(null)
+    setSelectedAuthorityScope('office')
+    setSelectedAuthorityOfficeId('')
+    setSelectedRecommenderId('')
+    setSelectedApproverId('')
+    setDeletingAuthorityConfig(null)
   }
 
   const apiFetch = (url, options) => authenticatedFetch(url, options, {
@@ -1567,18 +1580,39 @@ function App() {
     }
   }
 
+  const handleOpenAuthorityDialog = (config = null, defaultScope = 'office') => {
+    if (config) {
+      setEditingAuthorityConfig(config)
+      setSelectedAuthorityScope(config.is_global_default ? 'global' : 'office')
+      setSelectedAuthorityOfficeId(config.office_location_id || '')
+      setSelectedRecommenderId(config.recommending_authority_id || '')
+      setSelectedApproverId(config.approving_authority_id || '')
+    } else {
+      setEditingAuthorityConfig(null)
+      setSelectedAuthorityScope(defaultScope)
+      setSelectedAuthorityOfficeId('')
+      setSelectedRecommenderId('')
+      setSelectedApproverId('')
+    }
+    setAuthorityConfigOpen(true)
+  }
+
   const handleSaveAuthorityConfig = async (event) => {
     event.preventDefault()
+    if (selectedAuthorityScope === 'office' && !selectedAuthorityOfficeId) {
+      showNotice('Please select an office location.', 'error')
+      return
+    }
     setLoading(true)
     try {
       const payload = {
         recommending_authority_id: selectedRecommenderId || null,
         approving_authority_id: selectedApproverId || null,
-        is_global_default: true,
+        is_global_default: selectedAuthorityScope === 'global',
+        office_location_id: selectedAuthorityScope === 'office' ? selectedAuthorityOfficeId : null,
       }
-      const existingId = leaveAuthorities?.configs?.[0]?.id
-      if (existingId) {
-        payload.id = existingId
+      if (editingAuthorityConfig?.id) {
+        payload.id = editingAuthorityConfig.id
       }
       const res = await apiFetch(`${API_URL}/leave-authorities/`, {
         method: 'POST',
@@ -1588,11 +1622,32 @@ function App() {
       const data = await parseJsonResponse(res)
       if (!res.ok) throw new Error(getErrorMessage(data))
 
-      showNotice('Authority configuration saved successfully!')
+      showNotice('Leave authority configuration saved successfully!')
       setAuthorityConfigOpen(false)
+      setEditingAuthorityConfig(null)
       fetchLeaveAuthorities()
     } catch (err) {
       showNotice(err.message || 'Unable to save authorities.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDeleteAuthorityConfig = async (config) => {
+    if (!config?.id) return
+    setLoading(true)
+    try {
+      const res = await apiFetch(`${API_URL}/leave-authorities/${config.id}/`, {
+        method: 'DELETE',
+      })
+      const data = await parseJsonResponse(res)
+      if (!res.ok) throw new Error(getErrorMessage(data))
+
+      showNotice(`Authority rule for ${config.office_location_name || 'office'} removed.`)
+      setDeletingAuthorityConfig(null)
+      fetchLeaveAuthorities()
+    } catch (err) {
+      showNotice(err.message || 'Unable to delete authority rule.', 'error')
     } finally {
       setLoading(false)
     }
@@ -5721,49 +5776,175 @@ function App() {
                   )}
 
                   {/* TAB 4: Authority Rules (Admin Only) */}
-                  {leaveTab === 'authorities' && isAdministrator && (
-                    <Box className="authority-config-card">
-                      <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
-                        Leave Approval Workflow Configuration
-                      </Typography>
-                      <Typography variant="body2" sx={{ color: '#666', mb: 3 }}>
-                        Configure the staff members designated as the Recommending Authority and Approving Authority for all employee leave requests.
-                      </Typography>
+                  {leaveTab === 'authorities' && isAdministrator && (() => {
+                    const globalDefaultConfig = (leaveAuthorities?.configs || []).find((c) => c.is_global_default)
+                    const officeAuthorityConfigs = (leaveAuthorities?.configs || []).filter((c) => !c.is_global_default && c.office_location_id)
 
-                      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 2, mb: 3 }}>
-                        <Box sx={{ p: 2.5, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
-                          <span className="authority-role-pill recommender">1. Recommending Authority</span>
-                          <Typography variant="h6" sx={{ fontWeight: 700, mt: 1.5, mb: 0.5 }}>
-                            {leaveAuthorities?.configs?.[0]?.recommending_authority_name || 'Not Configured (Defaults to Admin)'}
-                          </Typography>
-                          <Typography variant="body2" sx={{ color: '#777' }}>
-                            Receives immediate notification upon leave submission, reviews reasons, and formally recommends the request.
-                          </Typography>
+                    return (
+                      <Box className="authority-config-card">
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+                          <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                              Leave Approval Workflow & Office Authority Rules
+                            </Typography>
+                            <Typography variant="body2" sx={{ color: '#666', mt: 0.5 }}>
+                              Configure office-specific Recommending and Approving Authorities (e.g. Kozhikode Office) or set the Global Default fallback.
+                            </Typography>
+                          </Box>
+                          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+                            <Button
+                              variant="contained"
+                              startIcon={<AddCircleOutlineRoundedIcon />}
+                              onClick={() => handleOpenAuthorityDialog(null, 'office')}
+                            >
+                              Add Office Authority Rule
+                            </Button>
+                            <Button
+                              variant="outlined"
+                              startIcon={<PublicOutlinedIcon />}
+                              onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
+                            >
+                              Configure Global Default
+                            </Button>
+                          </Box>
                         </Box>
-                        <Box sx={{ p: 2.5, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
-                          <span className="authority-role-pill approver">2. Approving Authority</span>
-                          <Typography variant="h6" sx={{ fontWeight: 700, mt: 1.5, mb: 0.5 }}>
-                            {leaveAuthorities?.configs?.[0]?.approving_authority_name || 'Not Configured (Defaults to Admin)'}
-                          </Typography>
-                          <Typography variant="body2" sx={{ color: '#777' }}>
-                            Receives notification once recommended, performs final review, and officially grants or rejects the leave.
-                          </Typography>
+
+                        {/* Global Default Rule Banner */}
+                        <Box sx={{ p: 2.5, mb: 3.5, border: '1px solid #dce2f3', borderRadius: 2.5, background: '#f8faff' }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <PublicOutlinedIcon sx={{ color: '#4b4be6', fontSize: 20 }} />
+                              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#2d3368' }}>
+                                Global Default Authority Rule
+                              </Typography>
+                              <span style={{ fontSize: 11, background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                                Fallback for all offices
+                              </span>
+                            </Box>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              startIcon={<EditOutlinedIcon />}
+                              onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
+                            >
+                              Edit Default
+                            </Button>
+                          </Box>
+
+                          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 2 }}>
+                            <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
+                              <span className="authority-role-pill recommender">1. Recommending Authority</span>
+                              <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
+                                {globalDefaultConfig?.recommending_authority_name || 'Not Configured (Defaults to Admin)'}
+                              </Typography>
+                              <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
+                                Receives immediate notification upon leave submission, reviews reasons, and formally recommends the request.
+                              </Typography>
+                            </Box>
+                            <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
+                              <span className="authority-role-pill approver">2. Approving Authority</span>
+                              <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
+                                {globalDefaultConfig?.approving_authority_name || 'Not Configured (Defaults to Admin)'}
+                              </Typography>
+                              <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
+                                Receives notification once recommended, performs final review, and officially grants or rejects the leave.
+                              </Typography>
+                            </Box>
+                          </Box>
+                        </Box>
+
+                        {/* Office Location Authority Rules */}
+                        <Box sx={{ mb: 1 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                            <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e202e', display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <LocationOnOutlinedIcon sx={{ color: '#6666ff', fontSize: 20 }} />
+                              Office-Wise Authorities ({officeAuthorityConfigs.length})
+                            </Typography>
+                          </Box>
+
+                          {officeAuthorityConfigs.length === 0 ? (
+                            <Box sx={{ p: 4, textAlign: 'center', background: '#fafbff', border: '1px dashed #c9d2ea', borderRadius: 2.5 }}>
+                              <Typography variant="body2" sx={{ color: '#666', mb: 1.5 }}>
+                                No office-specific authority rules configured yet. All offices currently follow the Global Default. Click <b>+ Add Office Authority Rule</b> to specify authorities for branch offices (e.g. Kozhikode Office).
+                              </Typography>
+                              <Button
+                                variant="contained"
+                                size="small"
+                                startIcon={<AddCircleOutlineRoundedIcon />}
+                                onClick={() => handleOpenAuthorityDialog(null, 'office')}
+                              >
+                                Add Office Authority Rule
+                              </Button>
+                            </Box>
+                          ) : (
+                            <Box className="table-wrapper">
+                              <Table className="employee-table">
+                                <TableHead>
+                                  <TableRow>
+                                    <TableCell>Office Location</TableCell>
+                                    <TableCell>1. Recommending Authority</TableCell>
+                                    <TableCell>2. Approving Authority</TableCell>
+                                    <TableCell>Last Updated</TableCell>
+                                    <TableCell align="right">Actions</TableCell>
+                                  </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                  {officeAuthorityConfigs.map((cfg) => (
+                                    <TableRow key={cfg.id} hover>
+                                      <TableCell>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                          <LocationOnOutlinedIcon fontSize="small" sx={{ color: '#4b4be6' }} />
+                                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                                            {cfg.office_location_name}
+                                          </Typography>
+                                        </Box>
+                                      </TableCell>
+                                      <TableCell>
+                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                          {cfg.recommending_authority_name || <em>Default / Admin</em>}
+                                        </Typography>
+                                      </TableCell>
+                                      <TableCell>
+                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                          {cfg.approving_authority_name || <em>Default / Admin</em>}
+                                        </Typography>
+                                      </TableCell>
+                                      <TableCell>
+                                        <Typography variant="caption" sx={{ color: '#888' }}>
+                                          {cfg.updated_at ? formatSalesDateTime(cfg.updated_at) : '—'}
+                                        </Typography>
+                                      </TableCell>
+                                      <TableCell align="right">
+                                        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            startIcon={<EditOutlinedIcon />}
+                                            onClick={() => handleOpenAuthorityDialog(cfg, 'office')}
+                                          >
+                                            Edit
+                                          </Button>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            startIcon={<DeleteOutlineRoundedIcon />}
+                                            onClick={() => setDeletingAuthorityConfig(cfg)}
+                                          >
+                                            Delete
+                                          </Button>
+                                        </Box>
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
+                            </Box>
+                          )}
                         </Box>
                       </Box>
-
-                      <Button
-                        variant="contained"
-                        startIcon={<HowToRegOutlinedIcon />}
-                        onClick={() => {
-                          setSelectedRecommenderId(leaveAuthorities?.configs?.[0]?.recommending_authority_id || '')
-                          setSelectedApproverId(leaveAuthorities?.configs?.[0]?.approving_authority_id || '')
-                          setAuthorityConfigOpen(true)
-                        }}
-                      >
-                        Change / Assign Authorities
-                      </Button>
-                    </Box>
-                  )}
+                    )
+                  })()}
 
                   {/* Apply Leave Dialog */}
                   <Dialog
@@ -6012,28 +6193,77 @@ function App() {
                     fullWidth
                     maxWidth="sm"
                   >
-                    <DialogTitle>Configure leave authorities</DialogTitle>
+                    <DialogTitle>
+                      {editingAuthorityConfig
+                        ? (editingAuthorityConfig.is_global_default
+                            ? 'Configure Global Default Authorities'
+                            : `Configure Authorities · ${editingAuthorityConfig.office_location_name || 'Office'}`)
+                        : (selectedAuthorityScope === 'office'
+                            ? 'Add Office Authority Rule'
+                            : 'Configure Global Default Authorities')}
+                    </DialogTitle>
                     <DialogContent dividers>
                       <form id="authority-config-form" onSubmit={handleSaveAuthorityConfig}>
-                        <Typography variant="body2" sx={{ color: '#666', mb: 2.5 }}>
-                          Assign staff members responsible for reviewing and authorizing employee leave requests across the organization.
+                        <Typography variant="body2" sx={{ color: '#666', mb: 2 }}>
+                          Assign staff members responsible for reviewing and authorizing employee leave requests.
                         </Typography>
+
+                        {!editingAuthorityConfig && (
+                          <FormControl component="fieldset" sx={{ mb: 2.5, display: 'block' }}>
+                            <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
+                              Rule Scope
+                            </FormLabel>
+                            <RadioGroup
+                              row
+                              value={selectedAuthorityScope}
+                              onChange={(e) => setSelectedAuthorityScope(e.target.value)}
+                            >
+                              <FormControlLabel value="office" control={<Radio size="small" />} label="Office-Specific Rule" />
+                              <FormControlLabel value="global" control={<Radio size="small" />} label="Global Default (All offices)" />
+                            </RadioGroup>
+                          </FormControl>
+                        )}
+
+                        {selectedAuthorityScope === 'office' && (
+                          <TextField
+                            select
+                            fullWidth
+                            required
+                            label="Office Location"
+                            value={selectedAuthorityOfficeId}
+                            onChange={(e) => setSelectedAuthorityOfficeId(e.target.value)}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            disabled={Boolean(editingAuthorityConfig)}
+                            sx={{ mb: 2.5 }}
+                            helperText={editingAuthorityConfig ? 'Office location cannot be changed for an existing rule.' : 'Select the office branch for this authority workflow (e.g. Kozhikode Office).'}
+                          >
+                            <MenuItem value="" disabled>
+                              <em>Select an office location</em>
+                            </MenuItem>
+                            {organizationOptions.office_locations.map((loc) => (
+                              <MenuItem key={loc.id} value={loc.id}>
+                                {loc.name}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        )}
 
                         <TextField
                           select
                           fullWidth
-                          label="Recommending Authority"
+                          label="1. Recommending Authority"
                           value={selectedRecommenderId}
                           onChange={(e) => setSelectedRecommenderId(e.target.value)}
                           slotProps={{ inputLabel: { shrink: true } }}
                           sx={{ mb: 2.5 }}
+                          helperText="Staff member designated to review and recommend leaves for this office."
                         >
                           <MenuItem value="">
                             <em>None (Defaults to Administrator)</em>
                           </MenuItem>
                           {(leaveAuthorities?.available_authorities || []).map((auth) => (
                             <MenuItem key={auth.id} value={auth.id}>
-                              {auth.name} · {auth.designation} {auth.department ? `(${auth.department})` : ''}
+                              {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
                             </MenuItem>
                           ))}
                         </TextField>
@@ -6041,18 +6271,19 @@ function App() {
                         <TextField
                           select
                           fullWidth
-                          label="Approving Authority"
+                          label="2. Approving Authority"
                           value={selectedApproverId}
                           onChange={(e) => setSelectedApproverId(e.target.value)}
                           slotProps={{ inputLabel: { shrink: true } }}
-                          sx={{ mb: 2 }}
+                          sx={{ mb: 1 }}
+                          helperText="Final authority designated to officially approve or reject leaves for this office."
                         >
                           <MenuItem value="">
                             <em>None (Defaults to Administrator)</em>
                           </MenuItem>
                           {(leaveAuthorities?.available_authorities || []).map((auth) => (
                             <MenuItem key={auth.id} value={auth.id}>
-                              {auth.name} · {auth.designation} {auth.department ? `(${auth.department})` : ''}
+                              {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
                             </MenuItem>
                           ))}
                         </TextField>
@@ -6063,7 +6294,34 @@ function App() {
                         Cancel
                       </Button>
                       <Button form="authority-config-form" type="submit" variant="contained" disabled={loading}>
-                        {loading ? 'Saving…' : 'Save Authorities'}
+                        {loading ? 'Saving…' : 'Save Authority Rule'}
+                      </Button>
+                    </DialogActions>
+                  </Dialog>
+
+                  {/* Delete Office Authority Rule Confirmation Dialog */}
+                  <Dialog
+                    open={Boolean(deletingAuthorityConfig)}
+                    onClose={() => setDeletingAuthorityConfig(null)}
+                  >
+                    <DialogTitle>Remove office authority rule?</DialogTitle>
+                    <DialogContent>
+                      <Typography variant="body2">
+                        Are you sure you want to remove the authority rule for <b>{deletingAuthorityConfig?.office_location_name}</b>?
+                        Employees in this office will revert to following the Global Default authorities.
+                      </Typography>
+                    </DialogContent>
+                    <DialogActions>
+                      <Button onClick={() => setDeletingAuthorityConfig(null)} disabled={loading}>
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="contained"
+                        color="error"
+                        onClick={() => handleDeleteAuthorityConfig(deletingAuthorityConfig)}
+                        disabled={loading}
+                      >
+                        {loading ? 'Deleting…' : 'Remove Rule'}
                       </Button>
                     </DialogActions>
                   </Dialog>

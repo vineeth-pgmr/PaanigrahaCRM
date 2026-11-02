@@ -187,3 +187,52 @@ class LeaveManagementTests(TestCase):
         john = next(e for e in response.data['employees'] if e['id'] == self.emp_profile.id)
         self.assertIn(today.strftime('%Y-%m-%d'), john['leaves'])
         self.assertEqual(john['leaves'][today.strftime('%Y-%m-%d')]['status'], 'approved')
+
+    def test_office_wise_authority_configuration_and_resolution(self):
+        # 1. Admin creates office-specific authority rule (e.g. Kozhikode office)
+        self.client.force_authenticate(user=self.admin_user)
+        kozhikode_loc = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+            name='Kozhikode Office',
+        )
+        post_res = self.client.post(
+            '/api/leave-authorities/',
+            {
+                'office_location_id': kozhikode_loc.id,
+                'recommending_authority_id': self.tl_profile.id,
+                'approving_authority_id': self.mgr_profile.id,
+                'is_global_default': False,
+            },
+            format='json',
+        )
+        self.assertEqual(post_res.status_code, status.HTTP_201_CREATED)
+        config_id = post_res.data['id']
+        self.assertEqual(post_res.data['office_location_name'], 'Kozhikode Office')
+        self.assertEqual(post_res.data['recommending_authority_name'], self.tl_profile.full_name)
+
+        # 2. Assign employee to Kozhikode office and apply for leave
+        self.emp_profile.office_location = kozhikode_loc
+        self.emp_profile.save()
+
+        self.client.force_authenticate(user=self.emp_user)
+        today = date.today()
+        apply_res = self.client.post(
+            '/api/leave-requests/',
+            {
+                'leave_type': 'casual',
+                'duration_type': 'full',
+                'start_date': (today + timedelta(days=2)).strftime('%Y-%m-%d'),
+                'end_date': (today + timedelta(days=3)).strftime('%Y-%m-%d'),
+                'reason': 'Visiting family in Kozhikode',
+            },
+            format='json',
+        )
+        self.assertEqual(apply_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(apply_res.data['recommending_authority_id'], self.tl_profile.id)
+        self.assertEqual(apply_res.data['approving_authority_id'], self.mgr_profile.id)
+
+        # 3. Admin can delete the office authority config
+        self.client.force_authenticate(user=self.admin_user)
+        del_res = self.client.delete(f'/api/leave-authorities/{config_id}/')
+        self.assertEqual(del_res.status_code, status.HTTP_200_OK)
+        self.assertFalse(LeaveAuthorityConfig.objects.filter(pk=config_id).exists())

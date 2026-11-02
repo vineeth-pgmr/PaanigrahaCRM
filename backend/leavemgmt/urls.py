@@ -20,5 +20,6 @@ urlpatterns = [
     path('leave-requests/<int:pk>/cancel/', LeaveCancelView.as_view(), name='leave-cancel'),
     path('leave-matrix/', LeaveMatrixView.as_view(), name='leave-matrix'),
     path('leave-authorities/', LeaveAuthorityConfigView.as_view(), name='leave-authorities'),
+    path('leave-authorities/<int:pk>/', LeaveAuthorityConfigView.as_view(), name='leave-authority-detail'),
     path('leave-summary/', LeaveSummaryView.as_view(), name='leave-summary'),
 ]
