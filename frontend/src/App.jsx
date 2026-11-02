@@ -3404,18 +3404,6 @@ function App() {
                       >
                         Telegram summary
                       </Button>
-                      {(canManageEmployeeDirectory || canManageAccounts) && (
-                        <Button
-                          variant="outlined"
-                          startIcon={<PersonAddAlt1OutlinedIcon />}
-                          onClick={() => {
-                            openCreateEmployeeDialog()
-                          }}
-                          title="Add a new employee to assign in sales entries"
-                        >
-                          Add employee
-                        </Button>
-                      )}
                       {activeWorkspaceSection !== 'sales-deleted' && (
                         <Button
                           variant="contained"
