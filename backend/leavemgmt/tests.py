@@ -163,7 +163,6 @@ class LeaveManagementTests(TestCase):
         self.assertEqual(leave.approved_by, self.mgr_user)
 
     def test_leave_matrix_endpoint(self):
-        self.client.force_authenticate(user=self.emp_user)
         today = date.today()
         # Create an approved leave
         LeaveRequest.objects.create(
@@ -176,6 +175,14 @@ class LeaveManagementTests(TestCase):
             reason='Trip',
             status=LeaveRequest.Status.APPROVED,
         )
+
+        # 1. Non-management employee should be rejected with 403 Forbidden
+        self.client.force_authenticate(user=self.emp_user)
+        emp_response = self.client.get(f'/api/leave-matrix/?year={today.year}&month={today.month}')
+        self.assertEqual(emp_response.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 2. Manager, Team Leader, Admin, or Accounts Department should get 200 OK
+        self.client.force_authenticate(user=self.mgr_user)
         response = self.client.get(f'/api/leave-matrix/?year={today.year}&month={today.month}')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('current_month', response.data)

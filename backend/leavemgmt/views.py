@@ -80,6 +80,34 @@ def resolve_authorities_for_employee(employee):
     return rec_auth, appr_auth
 
 
+def is_leave_manager(user):
+    """
+    Check if user has management-level access to leave records:
+    - Superusers, staff, admins
+    - Managers
+    - Team leaders
+    - Accounts department (department 'Accounts', designation 'Accountant', or sales access)
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or user.is_staff:
+        return True
+    try:
+        profile = user.employee_profile
+    except EmployeeProfile.DoesNotExist:
+        return False
+
+    if profile.role in [EmployeeProfile.Role.ADMIN, EmployeeProfile.Role.MANAGER, EmployeeProfile.Role.TEAM_LEADER]:
+        return True
+
+    dept_name = (profile.department.name if profile.department else '').strip().lower()
+    desig = (profile.designation or '').strip().lower()
+    if dept_name == 'accounts' or desig == 'accountant' or profile.can_manage_sales or profile.can_manage_employee_directory:
+        return True
+
+    return False
+
+
 class LeaveRequestListCreateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -103,18 +131,32 @@ class LeaveRequestListCreateView(APIView):
         )
 
         scope = request.query_params.get('scope', 'all')
-        can_manage_dir = bool(profile and profile.can_manage_employee_directory)
-        if scope == 'mine' or (role == EmployeeProfile.Role.EMPLOYEE and not can_manage_dir and scope != 'all_staff'):
-            if profile:
-                queryset = queryset.filter(employee=profile)
+        has_manager_access = is_leave_manager(request.user)
+
+        if not has_manager_access:
+            if scope == 'mine':
+                queryset = queryset.filter(employee=profile) if profile else queryset.none()
             else:
-                queryset = queryset.none()
-        elif scope == 'pending_my_action':
-            if profile:
-                queryset = queryset.filter(
-                    Q(status=LeaveRequest.Status.PENDING, recommending_authority=profile)
-                    | Q(status=LeaveRequest.Status.RECOMMENDED, approving_authority=profile)
-                )
+                if profile:
+                    queryset = queryset.filter(
+                        Q(employee=profile)
+                        | Q(recommending_authority=profile)
+                        | Q(approving_authority=profile)
+                    )
+                else:
+                    queryset = queryset.none()
+        else:
+            if scope == 'mine':
+                if profile:
+                    queryset = queryset.filter(employee=profile)
+                else:
+                    queryset = queryset.none()
+            elif scope == 'pending_my_action':
+                if profile:
+                    queryset = queryset.filter(
+                        Q(status=LeaveRequest.Status.PENDING, recommending_authority=profile)
+                        | Q(status=LeaveRequest.Status.RECOMMENDED, approving_authority=profile)
+                    )
 
         status_param = request.query_params.get('status')
         if status_param and status_param != 'all':
@@ -374,10 +416,14 @@ class LeaveMatrixView(APIView):
     Continuous Multi-Month Leave Matrix.
     Displays employees as rows and continuous day columns spanning:
     Current Month followed immediately by Next Month.
+    Restricted to managers, team leaders, accounts department, and administrators.
     """
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        if not is_leave_manager(request.user):
+            raise PermissionDenied('Access to company-wide attendance matrix is restricted to managers, team leaders, accounts department, and administrators.')
+
         today = date.today()
         try:
             year = int(request.query_params.get('year', today.year))
@@ -665,6 +711,19 @@ class LeaveSummaryView(APIView):
             )
             my_stats['days_taken_this_year'] = float(sum(l.total_days for l in year_leaves))
 
+        is_mgr = is_leave_manager(request.user)
+        if not is_mgr:
+            return Response({
+                'today_on_leave_count': 0,
+                'today_on_leave': [],
+                'pending_recommendations_count': 0,
+                'pending_approvals_count': 0,
+                'my_pending_actions_count': my_pending_actions,
+                'approved_this_month': 0,
+                'my_stats': my_stats,
+                'can_manage_leaves': False,
+            })
+
         return Response({
             'today_on_leave_count': len(today_on_leave),
             'today_on_leave': today_on_leave,
@@ -673,4 +732,5 @@ class LeaveSummaryView(APIView):
             'my_pending_actions_count': my_pending_actions,
             'approved_this_month': approved_this_month,
             'my_stats': my_stats,
+            'can_manage_leaves': True,
         })

@@ -345,9 +345,15 @@ function App() {
     || window.location.pathname === '/admin-login'
   const [token, setToken] = useState(() => sessionStorage.getItem('employeeAccess'))
   const [currentEmployee, setCurrentEmployee] = useState(getStoredEmployee)
+  const isAdministrator = currentEmployee?.role === 'admin'
+  const isManager = currentEmployee?.role === 'manager'
+  const isTeamLeader = currentEmployee?.role === 'team_leader'
   const isAccountsDepartment = Boolean(
     (currentEmployee?.department || '').trim().toLowerCase() === 'accounts'
     || (currentEmployee?.designation || '').trim().toLowerCase() === 'accountant'
+  )
+  const canManageLeaves = Boolean(
+    isAdministrator || isManager || isTeamLeader || isAccountsDepartment
   )
   const [employees, setEmployees] = useState([])
   const [inventoryItems, setInventoryItems] = useState([])
@@ -1044,10 +1050,14 @@ function App() {
 
   useEffect(() => {
     if (!token || activeWorkspaceSection !== 'leaves') return undefined
-    fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
-    fetchLeaveRequests()
-    fetchLeaveAuthorities()
-  }, [token, activeWorkspaceSection, leaveMatrixYear, leaveMatrixMonth, fetchLeaveMatrix, fetchLeaveRequests, fetchLeaveAuthorities])
+    if (canManageLeaves) {
+      fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
+      fetchLeaveRequests()
+      fetchLeaveAuthorities()
+    } else {
+      fetchLeaveRequests()
+    }
+  }, [token, activeWorkspaceSection, canManageLeaves, leaveMatrixYear, leaveMatrixMonth, fetchLeaveMatrix, fetchLeaveRequests, fetchLeaveAuthorities])
 
   const showNotice = (message, severity = 'success') => {
     setNotice({ open: true, message, severity })
@@ -1415,7 +1425,10 @@ function App() {
     if (section === 'login-history') setLoginHistoryLoading(true)
     if (section === 'employee-activity') setEmployeeActivityLoading(true)
     if (section === 'leaves') {
-      fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
+      if (canManageLeaves) {
+        fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
+        fetchLeaveAuthorities()
+      }
       fetchLeaveRequests()
       fetchLeaveSummary()
     }
@@ -2230,9 +2243,6 @@ function App() {
 
   const allowedRoles = currentEmployee?.can_create_roles || []
   const canManageAccounts = allowedRoles.length > 0
-  const isAdministrator = currentEmployee?.role === 'admin'
-  const isManager = currentEmployee?.role === 'manager'
-  const isTeamLeader = currentEmployee?.role === 'team_leader'
   const teamLeaderOfficeId = currentEmployee?.office_location_id
   const teamLeaderOfficeName = currentEmployee?.office_location
 
@@ -2549,11 +2559,11 @@ function App() {
           <Box className="navbar-employee-management-container">
             <Button
               className={`navbar-employee-management navbar-leave-management${activeWorkspaceSection === 'leaves' ? ' active' : ''}`}
-              aria-label="Leave management"
+              aria-label={canManageLeaves ? 'Leave management' : 'My leaves'}
               onClick={() => navigateWorkspace('leaves')}
               startIcon={<EventAvailableOutlinedIcon />}
             >
-              Leave Mgmt
+              {canManageLeaves ? 'Leave Mgmt' : 'My Leaves'}
             </Button>
             {canManageSales && (
               <Button
@@ -2809,8 +2819,8 @@ function App() {
               onClick={() => navigateWorkspace('leaves')}
               startIcon={<EventAvailableOutlinedIcon />}
             >
-              Leave management
-              {Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) && (
+              {canManageLeaves ? 'Leave management' : 'My leaves'}
+              {canManageLeaves && Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) && (
                 <span className="sidebar-count" style={{ background: '#ea580c', color: '#fff' }}>
                   {(leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)}
                 </span>
@@ -5208,123 +5218,157 @@ function App() {
                 </Box>
               )}
 
-              {activeWorkspaceSection === 'leaves' && (
-                <Box className="employee-table-card leave-card" id="leave-management">
-                  <Box className="employee-table-heading">
-                    <Box>
-                      <span className="auth-kicker">WORKFORCE · ATTENDANCE &amp; LEAVE</span>
-                      <Typography component="h2">Leave Management</Typography>
-                      <Typography>
-                        Apply for full-day or half-day leaves, view the continuous 2-month attendance matrix, and review authority recommendations &amp; approvals.
-                      </Typography>
-                    </Box>
-                    <Box className="employee-table-actions">
-                      <Button
-                        variant="contained"
-                        startIcon={<EventAvailableOutlinedIcon />}
-                        onClick={() => {
-                          setApplyLeaveOpen(true)
-                          setApplyStartDate(formatSalesDate(TODAY))
-                          setApplyEndDate(formatSalesDate(TODAY))
-                          setApplyDurationType('full')
-                          setApplyHalfDayPeriod('morning')
-                        }}
-                      >
-                        Apply for leave
-                      </Button>
-                      {isAdministrator && (
+              {activeWorkspaceSection === 'leaves' && (() => {
+                const effectiveLeaveTab = canManageLeaves ? leaveTab : 'mine'
+                const myLeaveList = leaveRequests.filter(
+                  (req) => !canManageLeaves || req.employee_id === currentEmployee?.id
+                )
+
+                return (
+                  <Box className="employee-table-card leave-card" id="leave-management">
+                    <Box className="employee-table-heading">
+                      <Box>
+                        <span className="auth-kicker">
+                          {canManageLeaves ? 'WORKFORCE · ATTENDANCE & LEAVE' : 'MY WORKSPACE · ATTENDANCE & LEAVE'}
+                        </span>
+                        <Typography component="h2">
+                          {canManageLeaves ? 'Leave Management' : 'My Leaves & Applications'}
+                        </Typography>
+                        <Typography>
+                          {canManageLeaves
+                            ? 'Apply for full-day or half-day leaves, view the continuous 2-month attendance matrix, and review authority recommendations & approvals.'
+                            : 'Apply for full-day or half-day leaves, track application progress, and review recommendation and approval status.'}
+                        </Typography>
+                      </Box>
+                      <Box className="employee-table-actions">
                         <Button
-                          variant="outlined"
-                          startIcon={<HowToRegOutlinedIcon />}
+                          variant="contained"
+                          startIcon={<EventAvailableOutlinedIcon />}
                           onClick={() => {
-                            setSelectedRecommenderId(leaveAuthorities?.configs?.[0]?.recommending_authority_id || '')
-                            setSelectedApproverId(leaveAuthorities?.configs?.[0]?.approving_authority_id || '')
-                            setAuthorityConfigOpen(true)
+                            setApplyLeaveOpen(true)
+                            setApplyStartDate(formatSalesDate(TODAY))
+                            setApplyEndDate(formatSalesDate(TODAY))
+                            setApplyDurationType('full')
+                            setApplyHalfDayPeriod('morning')
                           }}
                         >
-                          Configure authorities
+                          Apply for leave
                         </Button>
-                      )}
+                        {canManageLeaves && isAdministrator && (
+                          <Button
+                            variant="outlined"
+                            startIcon={<HowToRegOutlinedIcon />}
+                            onClick={() => {
+                              setSelectedRecommenderId(leaveAuthorities?.configs?.[0]?.recommending_authority_id || '')
+                              setSelectedApproverId(leaveAuthorities?.configs?.[0]?.approving_authority_id || '')
+                              setAuthorityConfigOpen(true)
+                            }}
+                          >
+                            Configure authorities
+                          </Button>
+                        )}
+                      </Box>
                     </Box>
-                  </Box>
 
-                  {/* Summary Metric Cards */}
-                  <Box className="leave-stat-grid">
-                    <Box className="leave-stat-card stat-success">
-                      <span className="stat-eyebrow">TODAY ON LEAVE</span>
-                      <Typography className="stat-value">{leaveSummary?.today_on_leave_count || 0}</Typography>
-                      {Boolean(leaveSummary?.today_on_leave?.length) ? (
-                        <Box className="leave-today-chips">
-                          {leaveSummary.today_on_leave.map((item) => (
-                            <span className="leave-today-chip" key={item.id}>
-                              {item.employee_name} ({item.leave_type} · {item.duration})
-                            </span>
-                          ))}
+                    {/* Summary Metric Cards */}
+                    {canManageLeaves ? (
+                      <Box className="leave-stat-grid">
+                        <Box className="leave-stat-card stat-success">
+                          <span className="stat-eyebrow">TODAY ON LEAVE</span>
+                          <Typography className="stat-value">{leaveSummary?.today_on_leave_count || 0}</Typography>
+                          {leaveSummary?.today_on_leave?.length ? (
+                            <Box className="leave-today-chips">
+                              {leaveSummary.today_on_leave.map((item) => (
+                                <span className="leave-today-chip" key={item.id}>
+                                  {item.employee_name} ({item.leave_type} · {item.duration})
+                                </span>
+                              ))}
+                            </Box>
+                          ) : (
+                            <small className="stat-sub">All staff active today</small>
+                          )}
                         </Box>
-                      ) : (
-                        <small className="stat-sub">All staff active today</small>
-                      )}
-                    </Box>
-                    <Box className="leave-stat-card stat-warning">
-                      <span className="stat-eyebrow">AWAITING RECOMMENDATION</span>
-                      <Typography className="stat-value">{leaveSummary?.pending_recommendations_count || 0}</Typography>
-                      <small className="stat-sub">Requests awaiting recommender review</small>
-                    </Box>
-                    <Box className="leave-stat-card stat-primary">
-                      <span className="stat-eyebrow">AWAITING FINAL APPROVAL</span>
-                      <Typography className="stat-value">{leaveSummary?.pending_approvals_count || 0}</Typography>
-                      <small className="stat-sub">Recommended leaves awaiting sign-off</small>
-                    </Box>
-                    <Box className="leave-stat-card stat-primary">
-                      <span className="stat-eyebrow">MY LEAVE RECORD ({TODAY.slice(0, 4)})</span>
-                      <Typography className="stat-value">{leaveSummary?.my_stats?.days_taken_this_year || 0} days</Typography>
-                      <small className="stat-sub">
-                        {leaveSummary?.my_stats?.approved_leaves || 0} approved · {leaveSummary?.my_stats?.pending_leaves || 0} pending
-                      </small>
-                    </Box>
-                  </Box>
-
-                  {/* Navigation Tabs */}
-                  <Box className="leave-tabs-bar">
-                    <Button
-                      className={`leave-tab-btn${leaveTab === 'matrix' ? ' active' : ''}`}
-                      onClick={() => setLeaveTab('matrix')}
-                      startIcon={<CalendarMonthOutlinedIcon />}
-                    >
-                      Continuous Matrix (2 Months)
-                    </Button>
-                    <Button
-                      className={`leave-tab-btn${leaveTab === 'requests' ? ' active' : ''}`}
-                      onClick={() => setLeaveTab('requests')}
-                      startIcon={<ReceiptLongOutlinedIcon />}
-                    >
-                      All Applications
-                      {Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) && (
-                        <span className="unread-badge" style={{ marginLeft: 6, background: '#ea580c', color: '#fff' }}>
-                          {(leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)}
-                        </span>
-                      )}
-                    </Button>
-                    <Button
-                      className={`leave-tab-btn${leaveTab === 'mine' ? ' active' : ''}`}
-                      onClick={() => setLeaveTab('mine')}
-                      startIcon={<PersonOutlineRoundedIcon />}
-                    >
-                      My Applications
-                    </Button>
-                    {isAdministrator && (
-                      <Button
-                        className={`leave-tab-btn${leaveTab === 'authorities' ? ' active' : ''}`}
-                        onClick={() => setLeaveTab('authorities')}
-                        startIcon={<HowToRegOutlinedIcon />}
-                      >
-                        Authority Rules
-                      </Button>
+                        <Box className="leave-stat-card stat-warning">
+                          <span className="stat-eyebrow">AWAITING RECOMMENDATION</span>
+                          <Typography className="stat-value">{leaveSummary?.pending_recommendations_count || 0}</Typography>
+                          <small className="stat-sub">Requests awaiting recommender review</small>
+                        </Box>
+                        <Box className="leave-stat-card stat-primary">
+                          <span className="stat-eyebrow">AWAITING FINAL APPROVAL</span>
+                          <Typography className="stat-value">{leaveSummary?.pending_approvals_count || 0}</Typography>
+                          <small className="stat-sub">Recommended leaves awaiting sign-off</small>
+                        </Box>
+                        <Box className="leave-stat-card stat-primary">
+                          <span className="stat-eyebrow">MY LEAVE RECORD ({TODAY.slice(0, 4)})</span>
+                          <Typography className="stat-value">{leaveSummary?.my_stats?.days_taken_this_year || 0} days</Typography>
+                          <small className="stat-sub">
+                            {leaveSummary?.my_stats?.approved_leaves || 0} approved · {leaveSummary?.my_stats?.pending_leaves || 0} pending
+                          </small>
+                        </Box>
+                      </Box>
+                    ) : (
+                      <Box className="leave-stat-grid" sx={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+                        <Box className="leave-stat-card stat-primary">
+                          <span className="stat-eyebrow">DAYS TAKEN ({TODAY.slice(0, 4)})</span>
+                          <Typography className="stat-value">{leaveSummary?.my_stats?.days_taken_this_year || 0} days</Typography>
+                          <small className="stat-sub">Total approved leave days this year</small>
+                        </Box>
+                        <Box className="leave-stat-card stat-success">
+                          <span className="stat-eyebrow">APPROVED APPLICATIONS</span>
+                          <Typography className="stat-value">{leaveSummary?.my_stats?.approved_leaves || 0}</Typography>
+                          <small className="stat-sub">Leaves sanctioned and recorded</small>
+                        </Box>
+                        <Box className="leave-stat-card stat-warning">
+                          <span className="stat-eyebrow">PENDING APPROVAL</span>
+                          <Typography className="stat-value">{leaveSummary?.my_stats?.pending_leaves || 0}</Typography>
+                          <small className="stat-sub">Applications currently in review</small>
+                        </Box>
+                      </Box>
                     )}
-                  </Box>
 
-                  {/* TAB 1: Continuous Matrix */}
-                  {leaveTab === 'matrix' && (
+                    {/* Navigation Tabs (Management Only) */}
+                    {canManageLeaves && (
+                      <Box className="leave-tabs-bar">
+                        <Button
+                          className={`leave-tab-btn${leaveTab === 'matrix' ? ' active' : ''}`}
+                          onClick={() => setLeaveTab('matrix')}
+                          startIcon={<CalendarMonthOutlinedIcon />}
+                        >
+                          Continuous Matrix (2 Months)
+                        </Button>
+                        <Button
+                          className={`leave-tab-btn${leaveTab === 'requests' ? ' active' : ''}`}
+                          onClick={() => setLeaveTab('requests')}
+                          startIcon={<ReceiptLongOutlinedIcon />}
+                        >
+                          All Applications
+                          {Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) && (
+                            <span className="unread-badge" style={{ marginLeft: 6, background: '#ea580c', color: '#fff' }}>
+                              {(leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)}
+                            </span>
+                          )}
+                        </Button>
+                        <Button
+                          className={`leave-tab-btn${leaveTab === 'mine' ? ' active' : ''}`}
+                          onClick={() => setLeaveTab('mine')}
+                          startIcon={<PersonOutlineRoundedIcon />}
+                        >
+                          My Applications
+                        </Button>
+                        {isAdministrator && (
+                          <Button
+                            className={`leave-tab-btn${leaveTab === 'authorities' ? ' active' : ''}`}
+                            onClick={() => setLeaveTab('authorities')}
+                            startIcon={<HowToRegOutlinedIcon />}
+                          >
+                            Authority Rules
+                          </Button>
+                        )}
+                      </Box>
+                    )}
+
+                    {/* TAB 1: Continuous Matrix */}
+                    {canManageLeaves && effectiveLeaveTab === 'matrix' && (
                     <Box>
                       <Box className="matrix-controls-bar">
                         <Box className="matrix-month-nav">
@@ -5531,7 +5575,7 @@ function App() {
                   )}
 
                   {/* TAB 2: All Applications Table */}
-                  {leaveTab === 'requests' && (
+                  {canManageLeaves && effectiveLeaveTab === 'requests' && (
                     <Box>
                       <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
                         {['all', 'pending', 'recommended', 'approved', 'rejected'].map((st) => (
@@ -5697,7 +5741,7 @@ function App() {
                   )}
 
                   {/* TAB 3: My Applications */}
-                  {leaveTab === 'mine' && (
+                  {effectiveLeaveTab === 'mine' && (
                     <Box>
                       <Box className="employee-table-scroll">
                         <Table size="small" aria-label="My leave applications">
@@ -5713,56 +5757,54 @@ function App() {
                             </TableRow>
                           </TableHead>
                           <TableBody>
-                            {leaveRequests
-                              .filter((req) => req.employee_id === currentEmployee?.id)
-                              .map((req) => (
-                                <TableRow key={req.id} hover>
-                                  <TableCell>
-                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
-                                    <Typography variant="caption" sx={{ color: '#777' }}>
-                                      {req.duration_type === 'half' ? `Half day (${req.half_day_period_label})` : 'Full day'}
+                            {myLeaveList.map((req) => (
+                              <TableRow key={req.id} hover>
+                                <TableCell>
+                                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
+                                  <Typography variant="caption" sx={{ color: '#777' }}>
+                                    {req.duration_type === 'half' ? `Half day (${req.half_day_period_label})` : 'Full day'}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                  {req.start_date === req.end_date ? req.start_date : `${req.start_date} → ${req.end_date}`}
+                                </TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
+                                <TableCell sx={{ maxWidth: 220 }}>
+                                  <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
+                                  {req.rejection_reason && (
+                                    <Typography variant="caption" sx={{ color: '#dc2626', display: 'block', mt: 0.5 }}>
+                                      Rejection note: {req.rejection_reason}
                                     </Typography>
-                                  </TableCell>
-                                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                                    {req.start_date === req.end_date ? req.start_date : `${req.start_date} → ${req.end_date}`}
-                                  </TableCell>
-                                  <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
-                                  <TableCell sx={{ maxWidth: 220 }}>
-                                    <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
-                                    {req.rejection_reason && (
-                                      <Typography variant="caption" sx={{ color: '#dc2626', display: 'block', mt: 0.5 }}>
-                                        Rejection note: {req.rejection_reason}
-                                      </Typography>
-                                    )}
-                                  </TableCell>
-                                  <TableCell>
-                                    <span className={`role-chip ${req.status === 'approved' ? 'role-admin' : req.status === 'recommended' ? 'role-manager' : req.status === 'pending' ? 'role-team_leader' : ''}`}>
-                                      {req.status_label}
-                                    </span>
-                                  </TableCell>
-                                  <TableCell>
-                                    <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
-                                      1. Recommended: {req.recommended_by_name ? `✓ ${req.recommended_by_name}` : req.recommending_authority_name ? `⏳ Awaiting ${req.recommending_authority_name}` : 'Pending'}
-                                    </Typography>
-                                    <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
-                                      2. Approved: {req.approved_by_name ? `✓ ${req.approved_by_name}` : req.approving_authority_name ? `⏳ Awaiting ${req.approving_authority_name}` : 'Pending'}
-                                    </Typography>
-                                  </TableCell>
-                                  <TableCell align="right">
-                                    {req.can_cancel && (
-                                      <Button
-                                        size="small"
-                                        variant="outlined"
-                                        color="error"
-                                        onClick={() => handleCancelLeave(req)}
-                                      >
-                                        Cancel request
-                                      </Button>
-                                    )}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            {!leaveRequests.filter((req) => req.employee_id === currentEmployee?.id).length && (
+                                  )}
+                                </TableCell>
+                                <TableCell>
+                                  <span className={`role-chip ${req.status === 'approved' ? 'role-admin' : req.status === 'recommended' ? 'role-manager' : req.status === 'pending' ? 'role-team_leader' : ''}`}>
+                                    {req.status_label}
+                                  </span>
+                                </TableCell>
+                                <TableCell>
+                                  <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
+                                    1. Recommended: {req.recommended_by_name ? `✓ ${req.recommended_by_name}` : req.recommending_authority_name ? `⏳ Awaiting ${req.recommending_authority_name}` : 'Pending'}
+                                  </Typography>
+                                  <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
+                                    2. Approved: {req.approved_by_name ? `✓ ${req.approved_by_name}` : req.approving_authority_name ? `⏳ Awaiting ${req.approving_authority_name}` : 'Pending'}
+                                  </Typography>
+                                </TableCell>
+                                <TableCell align="right">
+                                  {req.can_cancel && (
+                                    <Button
+                                      size="small"
+                                      variant="outlined"
+                                      color="error"
+                                      onClick={() => handleCancelLeave(req)}
+                                    >
+                                      Cancel request
+                                    </Button>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                            {!myLeaveList.length && (
                               <TableRow>
                                 <TableCell colSpan={7} align="center" className="table-empty">
                                   You have not applied for any leave yet. Click "+ Apply for leave" to submit an application.
@@ -5776,7 +5818,7 @@ function App() {
                   )}
 
                   {/* TAB 4: Authority Rules (Admin Only) */}
-                  {leaveTab === 'authorities' && isAdministrator && (() => {
+                  {canManageLeaves && effectiveLeaveTab === 'authorities' && isAdministrator && (() => {
                     const globalDefaultConfig = (leaveAuthorities?.configs || []).find((c) => c.is_global_default)
                     const officeAuthorityConfigs = (leaveAuthorities?.configs || []).filter((c) => !c.is_global_default && c.office_location_id)
 
@@ -6326,7 +6368,8 @@ function App() {
                     </DialogActions>
                   </Dialog>
                 </Box>
-              )}
+                )
+              })()}
 
               {canManageEmployeeDirectory
                 && ![
