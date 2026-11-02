@@ -733,7 +733,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [token, currentEmployee?.role, currentEmployee?.can_manage_sales])
+  }, [token, currentEmployee?.role, currentEmployee?.can_manage_sales, activeWorkspaceSection])
 
   useEffect(() => {
     if (
@@ -919,6 +919,7 @@ function App() {
       setCreateDateOfJoining('')
       setCreateDateOfLeaving('')
       setCreateEmployeeOpen(false)
+      refreshSalesAssignees()
       showNotice(`${ROLE_LABELS[employee.role]} ${employee.full_name} created successfully.`)
     } catch (error) {
       showNotice(error.message || 'Unable to create this account.', 'error')
@@ -1217,6 +1218,18 @@ function App() {
     setOrganizationOptions(data)
   }
 
+  const refreshSalesAssignees = async () => {
+    try {
+      const response = await apiFetch(`${API_URL}/sales-assignees/`)
+      if (response.ok) {
+        const data = await response.json()
+        setSalesEmployees(data)
+      }
+    } catch {
+      // Ignore background refresh failure
+    }
+  }
+
   const handleCreateOrganizationOption = async (event) => {
     event.preventDefault()
     setLoading(true)
@@ -1367,6 +1380,7 @@ function App() {
   }
 
   const openEditSalesEntry = (entry) => {
+    refreshSalesAssignees()
     setSalesEntryBeingEdited(entry)
     setSalesSaleDate(formatSalesDate(entry.date))
     setSalesSelectedPlanId(String(entry.plan_id))
@@ -1508,8 +1522,8 @@ function App() {
         `INR ${Number(entry.amount).toFixed(2)}`,
         `INR ${Number(entry.amount_received || 0).toFixed(2)}`,
         `INR ${Number(entry.refund_amount || 0).toFixed(2)}`,
-        `${entry.cre_name} / ${entry.cre_employee_id}`,
-        entry.assigned_to_name ? `${entry.assigned_to_name} / ${entry.assigned_to_employee_id}` : '—',
+        `${entry.cre_name} / ${entry.cre_employee_id}${entry.cre_username ? ` (@${entry.cre_username})` : ''}`,
+        entry.assigned_to_name ? `${entry.assigned_to_name} / ${entry.assigned_to_employee_id}${entry.assigned_to_username ? ` (@${entry.assigned_to_username})` : ''}` : '—',
         entry.created_by_name || entry.created_by_username || '—',
         entry.payment_status,
       ]))
@@ -1820,7 +1834,11 @@ function App() {
       entry.address,
       entry.receipt_number,
       entry.cre_name,
+      entry.cre_employee_id,
+      entry.cre_username,
       entry.assigned_to_name,
+      entry.assigned_to_employee_id,
+      entry.assigned_to_username,
       entry.created_by_name,
       entry.created_by_username,
     ].some((value) => String(value || '').toLocaleLowerCase().includes(normalizedSalesSearch))
@@ -3370,11 +3388,24 @@ function App() {
                       >
                         Telegram summary
                       </Button>
+                      {(canManageEmployeeDirectory || canManageAccounts) && (
+                        <Button
+                          variant="outlined"
+                          startIcon={<PersonAddAlt1OutlinedIcon />}
+                          onClick={() => {
+                            openCreateEmployeeDialog()
+                          }}
+                          title="Add a new employee to assign in sales entries"
+                        >
+                          Add employee
+                        </Button>
+                      )}
                       {activeWorkspaceSection !== 'sales-deleted' && (
                         <Button
                           variant="contained"
                           startIcon={<AddCircleOutlineRoundedIcon />}
                           onClick={() => {
+                            refreshSalesAssignees()
                             setSalesEntryBeingEdited(null)
                             setSalesSaleDate(formatSalesDate(TODAY))
                             setSalesSelectedPlanId('')
@@ -3570,11 +3601,33 @@ function App() {
                               <TableCell>{formatSalary(Number(entry.refund_amount || 0))}</TableCell>
                             )}
                             {salesVisibleColumns.cre && (
-                              <TableCell>{entry.cre_name} · {entry.cre_employee_id}</TableCell>
+                              <TableCell>
+                                {entry.cre_name} · {entry.cre_employee_id}
+                                {entry.cre_username && (
+                                  <Typography
+                                    component="span"
+                                    sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
+                                  >
+                                    @{entry.cre_username}
+                                  </Typography>
+                                )}
+                              </TableCell>
                             )}
                             {salesVisibleColumns.assigned_to && (
                               <TableCell>
-                                {entry.assigned_to_name ? `${entry.assigned_to_name} · ${entry.assigned_to_employee_id}` : '—'}
+                                {entry.assigned_to_name ? (
+                                  <>
+                                    {entry.assigned_to_name} · {entry.assigned_to_employee_id}
+                                    {entry.assigned_to_username && (
+                                      <Typography
+                                        component="span"
+                                        sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
+                                      >
+                                        @{entry.assigned_to_username}
+                                      </Typography>
+                                    )}
+                                  </>
+                                ) : '—'}
                               </TableCell>
                             )}
                             {salesVisibleColumns.created_by && (
@@ -3876,7 +3929,7 @@ function App() {
                             )}
                             {salesEmployees.map((employee) => (
                               <MenuItem key={employee.id} value={employee.id}>
-                                {employee.full_name} · {employee.employee_id}
+                                {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
                               </MenuItem>
                             ))}
                           </TextField>
@@ -3887,13 +3940,28 @@ function App() {
                             select
                             defaultValue={salesEntryBeingEdited?.assigned_to_id ?? ''}
                             slotProps={{ inputLabel: { shrink: true } }}
+                            helperText={(canManageEmployeeDirectory || canManageAccounts) ? (
+                              <Button
+                                size="small"
+                                variant="text"
+                                onClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  openCreateEmployeeDialog()
+                                }}
+                                startIcon={<PersonAddAlt1OutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
+                              >
+                                + Add employee
+                              </Button>
+                            ) : undefined}
                           >
                             <MenuItem value="">
                               <em>None / Unassigned</em>
                             </MenuItem>
                             {salesEmployees.map((employee) => (
                               <MenuItem key={employee.id} value={employee.id}>
-                                {employee.full_name} · {employee.employee_id}
+                                {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
                               </MenuItem>
                             ))}
                           </TextField>

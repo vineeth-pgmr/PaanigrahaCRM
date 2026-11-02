@@ -474,22 +474,27 @@ class CurrentEmployeeView(APIView):
                 'profile_picture': None,
                 'is_active': request.user.is_active,
             }
-        data['can_create_roles'] = (
-            [choice[0] for choice in EmployeeProfile.Role.choices]
-            if role == EmployeeProfile.Role.ADMIN
-            else (
-                [EmployeeProfile.Role.EMPLOYEE, EmployeeProfile.Role.TEAM_LEADER]
-                if role == EmployeeProfile.Role.MANAGER
-                else []
-            )
-        )
-        data['can_manage_employee_directory'] = (
+        can_manage_employee_dir = (
             role == EmployeeProfile.Role.ADMIN
             or bool(
                 employee
                 and employee.can_manage_employee_directory
             )
         )
+        data['can_create_roles'] = (
+            [choice[0] for choice in EmployeeProfile.Role.choices]
+            if role == EmployeeProfile.Role.ADMIN
+            else (
+                [EmployeeProfile.Role.EMPLOYEE, EmployeeProfile.Role.TEAM_LEADER]
+                if role == EmployeeProfile.Role.MANAGER
+                else (
+                    [EmployeeProfile.Role.EMPLOYEE]
+                    if can_manage_employee_dir
+                    else []
+                )
+            )
+        )
+        data['can_manage_employee_directory'] = can_manage_employee_dir
         data['can_manage_inventory'] = (
             role == EmployeeProfile.Role.ADMIN
             or bool(employee and employee.can_manage_inventory)
@@ -717,8 +722,19 @@ class ManagedEmployeeCreateView(APIView):
     @transaction.atomic
     def post(self, request):
         role = user_role(request.user)
-        if role not in (EmployeeProfile.Role.ADMIN, EmployeeProfile.Role.MANAGER):
-            raise PermissionDenied('Only administrators and managers can create accounts.')
+        can_manage_employee_dir = False
+        try:
+            can_manage_employee_dir = bool(
+                request.user.employee_profile.can_manage_employee_directory
+            )
+        except EmployeeProfile.DoesNotExist:
+            pass
+
+        if (
+            role not in (EmployeeProfile.Role.ADMIN, EmployeeProfile.Role.MANAGER)
+            and not can_manage_employee_dir
+        ):
+            raise PermissionDenied('Only administrators, managers, and authorized staff can create accounts.')
 
         serializer = EmployeeCreationSerializer(
             data=request.data,
@@ -755,6 +771,12 @@ class ManagedEmployeeCreateView(APIView):
             )
         ):
             raise PermissionDenied('Managers can create employees and team leaders only.')
+        if (
+            role not in (EmployeeProfile.Role.ADMIN, EmployeeProfile.Role.MANAGER)
+            and can_manage_employee_dir
+            and new_role != EmployeeProfile.Role.EMPLOYEE
+        ):
+            raise PermissionDenied('Staff with directory access can create employees only.')
 
         user = serializer.save()
         employee = EmployeeProfile.objects.select_related('created_by').get(user=user)

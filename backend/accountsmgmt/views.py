@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
@@ -53,18 +53,13 @@ class SalesAssigneeListView(APIView):
             | Q(user__is_staff=True)
             | Q(user__is_superuser=True)
         )
-        user = request.user
-        if not (user.is_staff or user.is_superuser):
-            try:
-                profile = user.employee_profile
-                if profile.role == EmployeeProfile.Role.TEAM_LEADER and profile.office_location:
-                    employees = employees.filter(office_location=profile.office_location)
-            except EmployeeProfile.DoesNotExist:
-                pass
-        return Response(list(employees.order_by('full_name').values(
+        return Response(list(employees.order_by('full_name').annotate(
+            username=F('user__username')
+        ).values(
             'id',
             'employee_id',
             'full_name',
+            'username',
         )))
 
 

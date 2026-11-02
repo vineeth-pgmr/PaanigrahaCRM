@@ -81,6 +81,10 @@ class SalesEntryApiTests(TestCase):
             {item['id'] for item in employees.data},
             {self.cre.pk, self.sales_profile.pk},
         )
+        self.assertEqual(
+            {item['username'] for item in employees.data},
+            {self.cre_user.username, self.sales_user.username},
+        )
 
         response = self.client.post(
             '/api/sales/',
@@ -96,6 +100,7 @@ class SalesEntryApiTests(TestCase):
         self.assertEqual(response.data['office_location_id'], self.office_location.pk)
         self.assertEqual(response.data['cre_name'], 'Sales Executive')
         self.assertEqual(response.data['cre_employee_id'], 'CRE-001')
+        self.assertEqual(response.data['cre_username'], self.cre_user.username)
         self.assertEqual(response.data['payment_status'], 'paid')
         self.assertEqual(response.data['amount'], '15000.00')
         self.assertEqual(response.data['amount_received'], '15000.00')

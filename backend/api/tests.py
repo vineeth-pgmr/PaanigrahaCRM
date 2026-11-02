@@ -1359,6 +1359,50 @@ class EmployeeApiTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_staff_with_directory_access_can_create_employee_accounts(self):
+        staff_user = User.objects.create_user(
+            username='staff-dir-mgr',
+            password='Correct-Horse-Battery-27!',
+        )
+        EmployeeProfile.objects.create(
+            user=staff_user,
+            employee_id='EMP-DIR-MGR',
+            full_name='Staff Directory Manager',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            can_manage_employee_directory=True,
+            date_of_birth=date(1995, 1, 1),
+            phone_number='5551234567',
+        )
+        self.client.force_authenticate(staff_user)
+
+        me_resp = self.client.get('/api/auth/me/')
+        self.assertIn('employee', me_resp.data['can_create_roles'])
+
+        create_resp = self.client.post(
+            '/api/employees/create/',
+            {
+                **self.registration_data,
+                'employee_id': 'EMP-BY-STAFF',
+                'username': 'created-by-staff',
+                'role': 'employee',
+            },
+            format='multipart',
+        )
+        self.assertEqual(create_resp.status_code, 201)
+        self.assertTrue(User.objects.filter(username='created-by-staff').exists())
+
+        forbidden_resp = self.client.post(
+            '/api/employees/create/',
+            {
+                **self.registration_data,
+                'employee_id': 'EMP-FORBIDDEN',
+                'username': 'created-forbidden',
+                'role': 'manager',
+            },
+            format='multipart',
+        )
+        self.assertEqual(forbidden_resp.status_code, 403)
+
 
 class InventoryApiTests(TestCase):
     def setUp(self):

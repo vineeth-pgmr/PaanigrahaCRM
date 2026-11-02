@@ -95,6 +95,12 @@ class SalesEntrySerializer(serializers.ModelSerializer):
     )
     cre_name = serializers.CharField(source='cre.full_name', read_only=True)
     cre_employee_id = serializers.CharField(source='cre.employee_id', read_only=True)
+    cre_username = serializers.CharField(
+        source='cre.user.username',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
     assigned_to_id = serializers.PrimaryKeyRelatedField(
         source='assigned_to',
         queryset=EmployeeProfile.objects.filter(
@@ -118,6 +124,12 @@ class SalesEntrySerializer(serializers.ModelSerializer):
     )
     assigned_to_employee_id = serializers.CharField(
         source='assigned_to.employee_id',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    assigned_to_username = serializers.CharField(
+        source='assigned_to.user.username',
         read_only=True,
         allow_null=True,
         default=None,
@@ -168,9 +180,11 @@ class SalesEntrySerializer(serializers.ModelSerializer):
             'cre_id',
             'cre_name',
             'cre_employee_id',
+            'cre_username',
             'assigned_to_id',
             'assigned_to_name',
             'assigned_to_employee_id',
+            'assigned_to_username',
             'payment_status',
             'payment_method',
             'payment_method_display',
@@ -182,6 +196,8 @@ class SalesEntrySerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             'id',
+            'cre_username',
+            'assigned_to_username',
             'deleted_at',
             'created_at',
             'created_by_id',
