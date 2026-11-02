@@ -1,5 +1,5 @@
-import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -11,27 +11,6 @@ export default defineConfig({
     },
   },
   build: {
-    chunkSizeWarningLimit: 1200,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('@mui') || id.includes('@emotion')) {
-              return 'vendor-mui'
-            }
-            if (id.includes('jspdf')) {
-              return 'vendor-jspdf'
-            }
-            if (id.includes('html2canvas')) {
-              return 'vendor-html2canvas'
-            }
-            if (id.includes('react') || id.includes('scheduler')) {
-              return 'vendor-react'
-            }
-            return 'vendor'
-          }
-        },
-      },
-    },
+    chunkSizeWarningLimit: 2000,
   },
 })
