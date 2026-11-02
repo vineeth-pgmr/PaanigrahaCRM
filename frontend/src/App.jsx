@@ -2365,10 +2365,10 @@ function App() {
       {token ? (
         <Box
           component="main"
-          className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}`}
+          className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}${isAccountsDepartment || activeWorkspaceSection === 'dashboard' ? ' dashboard-compact-page' : ''}`}
         >
           {(canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales) && (
-            <Box className={`management-layout${canManageEmployeeDirectory && !isAccountsDepartment ? ' admin-dashboard' : ''}`}>
+            <Box className={`management-layout${canManageEmployeeDirectory && !isAccountsDepartment ? ' admin-dashboard' : ''}${isAccountsDepartment ? ' accounts-dashboard-layout' : ''}`}>
               {![
                 'inventory',
                 'sales',
@@ -2376,22 +2376,24 @@ function App() {
                 'refunds',
                 'sales-deleted',
               ].includes(activeWorkspaceSection) && (
-                <Box className="management-intro" id="dashboard">
-                  <span className="auth-kicker">
-                    {isAccountsDepartment
-                      ? 'ACCOUNTS WORKSPACE'
-                      : currentEmployee?.role === 'admin'
-                        ? 'ADMINISTRATION'
-                        : 'TEAM MANAGEMENT'}
-                  </span>
-                  <Typography component="h1">
-                    {isAccountsDepartment ? (
-                      <>Accounts &amp; Sales<br /><span>Dashboard.</span></>
-                    ) : (
-                      <>Build a team<br />that <span>belongs.</span></>
-                    )}
-                  </Typography>
-                  <Typography className="management-description">
+                <Box className={`management-intro${isAccountsDepartment ? ' accounts-management-intro' : ''}`} id="dashboard">
+                  <Box className={isAccountsDepartment ? 'accounts-intro-left' : undefined}>
+                    <span className="auth-kicker">
+                      {isAccountsDepartment
+                        ? 'ACCOUNTS WORKSPACE'
+                        : currentEmployee?.role === 'admin'
+                          ? 'ADMINISTRATION'
+                          : 'TEAM MANAGEMENT'}
+                    </span>
+                    <Typography component="h1" className={isAccountsDepartment ? 'accounts-dashboard-title' : undefined}>
+                      {isAccountsDepartment ? (
+                        <>Accounts &amp; Sales <span>Dashboard.</span></>
+                      ) : (
+                        <>Build a team<br />that <span>belongs.</span></>
+                      )}
+                    </Typography>
+                  </Box>
+                  <Typography className={`management-description${isAccountsDepartment ? ' accounts-intro-desc' : ''}`}>
                     {isAccountsDepartment
                       ? 'Review sales performance, track collections, and manage client payments.'
                       : canManageAccounts

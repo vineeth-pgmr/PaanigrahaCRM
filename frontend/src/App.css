@@ -210,11 +210,16 @@
 
 .workspace-page {
   min-height: calc(100vh - 76px);
-  padding: 56px clamp(20px, 6vw, 90px);
+  padding: 32px clamp(20px, 4.5vw, 64px);
   transition: margin-left 220ms ease, width 220ms ease;
   background:
     radial-gradient(ellipse at 80% 10%, rgba(224, 224, 255, 0.22), transparent 31rem),
     #fbfbff;
+}
+
+.workspace-page.dashboard-compact-page {
+  padding-top: 14px !important;
+  padding-bottom: 24px !important;
 }
 
 .workspace-page.sidebar-visible,
@@ -397,6 +402,80 @@
 
 .admin-dashboard .management-intro {
   display: none;
+}
+
+.management-layout.accounts-dashboard-layout {
+  width: min(1380px, 100%);
+  display: block;
+  min-height: auto;
+  margin: 0 auto;
+}
+
+.management-layout.accounts-dashboard-layout .management-intro {
+  display: flex !important;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-bottom: 12px;
+  padding: 0;
+}
+
+.accounts-intro-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.accounts-dashboard-title {
+  margin: 3px 0 0 !important;
+  font-size: clamp(22px, 2.5vw, 30px) !important;
+  font-weight: 600 !important;
+  line-height: 1.15 !important;
+  white-space: nowrap !important;
+  letter-spacing: -0.03em !important;
+  color: #252747;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.accounts-dashboard-title span {
+  color: #5555df;
+  font-style: italic;
+  margin-left: 6px;
+}
+
+.accounts-intro-desc {
+  max-width: 540px;
+  margin: 0 0 4px !important;
+  color: #72748e;
+  font-size: 13px !important;
+  line-height: 1.45 !important;
+}
+
+.accounts-dashboard-layout .sales-card {
+  padding: 18px 20px;
+  margin-top: 4px;
+}
+
+.accounts-dashboard-layout .sales-payment-summary-grid {
+  margin: 6px 0 14px;
+  gap: 10px;
+}
+
+.accounts-dashboard-layout .sales-payment-summary-card {
+  padding: 10px 14px;
+  gap: 4px;
+}
+
+.accounts-dashboard-layout .sales-payment-summary-card .MuiTypography-root:last-child {
+  font-size: 17px;
+}
+
+@media (max-width: 900px) {
+  .accounts-dashboard-title {
+    white-space: normal !important;
+  }
 }
 
 .admin-summary-grid {
