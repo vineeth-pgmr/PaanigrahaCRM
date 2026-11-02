@@ -324,6 +324,10 @@ function App() {
     || window.location.pathname === '/admin-login'
   const [token, setToken] = useState(() => sessionStorage.getItem('employeeAccess'))
   const [currentEmployee, setCurrentEmployee] = useState(getStoredEmployee)
+  const isAccountsDepartment = Boolean(
+    (currentEmployee?.department || '').trim().toLowerCase() === 'accounts'
+    || (currentEmployee?.designation || '').trim().toLowerCase() === 'accountant'
+  )
   const [employees, setEmployees] = useState([])
   const [inventoryItems, setInventoryItems] = useState([])
   const [salesEntries, setSalesEntries] = useState([])
@@ -693,6 +697,7 @@ function App() {
       || (
         currentEmployee?.role !== 'admin'
         && !currentEmployee?.can_manage_sales
+        && !isAccountsDepartment
       )
     ) return undefined
     let cancelled = false
@@ -733,7 +738,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [token, currentEmployee?.role, currentEmployee?.can_manage_sales, activeWorkspaceSection])
+  }, [token, currentEmployee?.role, currentEmployee?.can_manage_sales, isAccountsDepartment, activeWorkspaceSection])
 
   useEffect(() => {
     if (
@@ -1801,7 +1806,7 @@ function App() {
     isAdministrator || currentEmployee?.can_manage_inventory,
   )
   const canManageSales = Boolean(
-    isAdministrator || currentEmployee?.can_manage_sales,
+    isAdministrator || currentEmployee?.can_manage_sales || isAccountsDepartment,
   )
   const selectedSalesPlan = salesPlans.find(
     (plan) => String(plan.id) === String(salesSelectedPlanId),
@@ -2029,7 +2034,7 @@ function App() {
     name: inventoryItemTypeLabel(type.name),
     count: items.filter((item) => item.item_type === type.name).length,
   }))
-  const isAllEmployeesDirectory = (
+  const isAllEmployeesDirectory = !isAccountsDepartment && (
     activeWorkspaceSection === 'employees' || activeWorkspaceSection === 'dashboard'
   )
   const directorySource = activeWorkspaceSection === 'disabled'
@@ -2113,7 +2118,7 @@ function App() {
                 Inventory Mgmt
               </Button>
             )}
-            {canManageEmployeeDirectory && (
+            {canManageEmployeeDirectory && !isAccountsDepartment && (
               <>
                 <Button
                   className="navbar-employee-management navbar-employee-directory-management"
@@ -2230,7 +2235,7 @@ function App() {
             >
               Dashboard
             </Button>
-            {canManageAccounts && !isAdministrator && (
+            {canManageAccounts && !isAdministrator && !isAccountsDepartment && (
               <Button
                 className="sidebar-nav-item"
                 onClick={() => {
@@ -2300,7 +2305,7 @@ function App() {
                 </Button>
               </>
             )}
-            {canManageEmployeeDirectory && (
+            {canManageEmployeeDirectory && !isAccountsDepartment && (
               <>
                 <Typography className="sidebar-section-label sidebar-directory-label">
                   DIRECTORY
@@ -2363,7 +2368,7 @@ function App() {
           className={`${canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales ? 'workspace-page' : 'workspace-empty'}${sidebarOpen ? ' sidebar-visible' : ''}`}
         >
           {(canManageAccounts || canManageEmployeeDirectory || canManageInventory || canManageSales) && (
-            <Box className={`management-layout${canManageEmployeeDirectory ? ' admin-dashboard' : ''}`}>
+            <Box className={`management-layout${canManageEmployeeDirectory && !isAccountsDepartment ? ' admin-dashboard' : ''}`}>
               {![
                 'inventory',
                 'sales',
@@ -2373,17 +2378,27 @@ function App() {
               ].includes(activeWorkspaceSection) && (
                 <Box className="management-intro" id="dashboard">
                   <span className="auth-kicker">
-                    {currentEmployee?.role === 'admin' ? 'ADMINISTRATION' : 'TEAM MANAGEMENT'}
+                    {isAccountsDepartment
+                      ? 'ACCOUNTS WORKSPACE'
+                      : currentEmployee?.role === 'admin'
+                        ? 'ADMINISTRATION'
+                        : 'TEAM MANAGEMENT'}
                   </span>
                   <Typography component="h1">
-                    Build a team<br />that <span>belongs.</span>
+                    {isAccountsDepartment ? (
+                      <>Accounts &amp; Sales<br /><span>Dashboard.</span></>
+                    ) : (
+                      <>Build a team<br />that <span>belongs.</span></>
+                    )}
                   </Typography>
                   <Typography className="management-description">
-                    {canManageAccounts
-                      ? 'Create an account with the right role and make it easy for your team to get started.'
-                      : 'Browse employee records and manage account access from one place.'}
+                    {isAccountsDepartment
+                      ? 'Review sales performance, track collections, and manage client payments.'
+                      : canManageAccounts
+                        ? 'Create an account with the right role and make it easy for your team to get started.'
+                        : 'Browse employee records and manage account access from one place.'}
                   </Typography>
-                  {canManageAccounts && (
+                  {canManageAccounts && !isAccountsDepartment && (
                     <Box className="management-role-note">
                       <span className="role-note-icon"><Groups2OutlinedIcon /></span>
                       <span>
@@ -2400,6 +2415,7 @@ function App() {
               )}
 
               {canManageAccounts
+                && !isAccountsDepartment
                 && ![
                   'inventory',
                   'sales',
@@ -3156,11 +3172,18 @@ function App() {
                 </Box>
               )}
 
-              {canManageSales && ['sales', 'partial-payments', 'refunds', 'sales-deleted'].includes(activeWorkspaceSection) && (
+              {canManageSales && (
+                ['sales', 'partial-payments', 'refunds', 'sales-deleted'].includes(activeWorkspaceSection)
+                || (isAccountsDepartment && activeWorkspaceSection === 'dashboard')
+              ) && (
                 <Box className="employee-table-card sales-card" id="sales-management">
                   <Box className="employee-table-heading">
                     <Box>
-                      <span className="auth-kicker">SALES MANAGEMENT</span>
+                      <span className="auth-kicker">
+                        {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
+                          ? 'DASHBOARD · SALES MANAGEMENT'
+                          : 'SALES MANAGEMENT'}
+                      </span>
                       <Typography component="h2">
                         {activeWorkspaceSection === 'refunds'
                           ? 'Refunds'
@@ -4624,6 +4647,7 @@ function App() {
               )}
 
               {canManageEmployeeDirectory
+                && !isAccountsDepartment
                 && ![
                   'inventory',
                   'sales',

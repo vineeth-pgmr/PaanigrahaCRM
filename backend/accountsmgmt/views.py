@@ -21,9 +21,13 @@ class CanManageSales(permissions.BasePermission):
             profile = user.employee_profile
         except EmployeeProfile.DoesNotExist:
             return user.is_staff or user.is_superuser
+        dept_name = ''
+        if getattr(profile, 'department', None):
+            dept_name = (profile.department.name or '').strip().lower()
         return (
             user_role(user) == EmployeeProfile.Role.ADMIN
             or profile.can_manage_sales
+            or dept_name == 'accounts'
         )
 
 

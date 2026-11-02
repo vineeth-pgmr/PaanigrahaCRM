@@ -499,9 +499,15 @@ class CurrentEmployeeView(APIView):
             role == EmployeeProfile.Role.ADMIN
             or bool(employee and employee.can_manage_inventory)
         )
+        dept_name = (
+            (employee.department.name or '').strip().lower()
+            if employee and employee.department
+            else ''
+        )
         data['can_manage_sales'] = (
             role == EmployeeProfile.Role.ADMIN
             or bool(employee and employee.can_manage_sales)
+            or dept_name == 'accounts'
         )
         return Response(data)
 
