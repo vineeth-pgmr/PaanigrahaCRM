@@ -356,3 +356,95 @@ class LeaveManagementTests(TestCase):
         self.assertEqual(csv_res.status_code, status.HTTP_200_OK)
         self.assertEqual(csv_res['Content-Type'], 'text/csv; charset=utf-8')
         self.assertIn('PAANIGRAHA CRM - MONTHLY LEAVE & ATTENDANCE REPORT', csv_res.content.decode('utf-8'))
+
+    def test_employee_role_recommending_authority_access(self):
+        """
+        Verify that a staff member with role 'employee' (like Aswathi) who is configured
+        as recommending authority (e.g. recommending_authority_2 for an office) has full authority
+        access: is_leave_authority, can_manage_leaves, can see pending actions, and can recommend.
+        """
+        vatakara = OrganizationOption.objects.create(
+            category=OrganizationOption.Category.OFFICE_LOCATION,
+            name='Vatakara Office',
+        )
+
+        aswathi_user = User.objects.create_user(username='aswathivdk', password='password123')
+        aswathi_profile = EmployeeProfile.objects.create(
+            user=aswathi_user,
+            employee_id='VDK001',
+            full_name='Aswathi Valsan V T',
+            designation='Sales Officer',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            office_location=vatakara,
+            department=self.department,
+            date_of_birth=date(1996, 2, 2),
+            phone_number='9876543299',
+        )
+
+        applicant_user = User.objects.create_user(username='surya_applicant', password='password123')
+        applicant_profile = EmployeeProfile.objects.create(
+            user=applicant_user,
+            employee_id='VDK002',
+            full_name='Surya Anoop',
+            designation='Accountant',
+            role=EmployeeProfile.Role.EMPLOYEE,
+            office_location=vatakara,
+            department=self.department,
+            date_of_birth=date(1997, 3, 3),
+            phone_number='9876543298',
+        )
+
+        # Configure Vatakara office with Aswathi as recommending_authority_2
+        LeaveAuthorityConfig.objects.create(
+            office_location=vatakara,
+            recommending_authority=self.tl_profile,
+            recommending_authority_2=aswathi_profile,
+            approving_authority=self.mgr_profile,
+            is_global_default=False,
+        )
+
+        # 1. Check current employee serializer returns is_leave_authority=True
+        self.client.force_authenticate(user=aswathi_user)
+        me_res = self.client.get('/api/auth/me/')
+        self.assertEqual(me_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(me_res.data.get('is_leave_authority'))
+
+        # 2. Check leave summary recognizes authority
+        summary_res = self.client.get('/api/leave-summary/')
+        self.assertEqual(summary_res.status_code, status.HTTP_200_OK)
+        self.assertTrue(summary_res.data.get('can_manage_leaves'))
+
+        # 3. Surya applies for leave
+        self.client.force_authenticate(user=applicant_user)
+        today = date.today()
+        apply_res = self.client.post(
+            '/api/leave-requests/',
+            {
+                'leave_type': 'casual',
+                'duration_type': 'full',
+                'start_date': str(today + timedelta(days=2)),
+                'end_date': str(today + timedelta(days=2)),
+                'reason': 'Personal work',
+            },
+            format='json',
+        )
+        self.assertEqual(apply_res.status_code, status.HTTP_201_CREATED)
+        leave_id = apply_res.data['id']
+
+        # 4. Aswathi fetches leave requests and sees can_recommend=True
+        self.client.force_authenticate(user=aswathi_user)
+        req_res = self.client.get('/api/leave-requests/?scope=pending_my_action')
+        self.assertEqual(req_res.status_code, status.HTTP_200_OK)
+        found = [r for r in req_res.data if r['id'] == leave_id]
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0]['can_recommend'])
+
+        # 5. Aswathi recommends the leave request!
+        rec_res = self.client.post(
+            f'/api/leave-requests/{leave_id}/recommend/',
+            {'remarks': 'Endorsed and recommended by Aswathi'},
+            format='json',
+        )
+        self.assertEqual(rec_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(rec_res.data['status'], 'recommended')
+        self.assertEqual(rec_res.data['recommended_by_name'], 'Aswathi Valsan V T')

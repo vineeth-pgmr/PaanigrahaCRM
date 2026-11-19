@@ -178,12 +178,32 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         default=None,
     )
     created_by_name = serializers.SerializerMethodField()
+    is_leave_authority = serializers.SerializerMethodField()
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
             return None
         full_name = obj.created_by.get_full_name().strip()
         return full_name if full_name else obj.created_by.username
+
+    def get_is_leave_authority(self, obj):
+        try:
+            from leavemgmt.models import LeaveAuthorityConfig, LeaveRequest
+            from django.db.models import Q
+            return bool(
+                LeaveAuthorityConfig.objects.filter(
+                    Q(recommending_authority=obj)
+                    | Q(recommending_authority_2=obj)
+                    | Q(approving_authority=obj)
+                ).exists()
+                or LeaveRequest.objects.filter(
+                    Q(recommending_authority=obj)
+                    | Q(recommending_authority_2=obj)
+                    | Q(approving_authority=obj)
+                ).exists()
+            )
+        except Exception:
+            return False
 
     class Meta:
         model = EmployeeProfile
@@ -203,6 +223,7 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
             'can_manage_employee_directory',
             'can_manage_inventory',
             'can_manage_sales',
+            'is_leave_authority',
             'date_of_birth',
             'age',
             'phone_number',

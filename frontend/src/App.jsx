@@ -5,6 +5,7 @@ import {
   Avatar,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Checkbox,
   Dialog,
@@ -16,11 +17,13 @@ import {
   InputAdornment,
   Menu,
   MenuItem,
+  Paper,
   Snackbar,
   Switch,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   TextField as MuiTextField,
@@ -354,9 +357,6 @@ function App() {
     (currentEmployee?.department || '').trim().toLowerCase() === 'accounts'
     || (currentEmployee?.designation || '').trim().toLowerCase() === 'accountant'
   )
-  const canManageLeaves = Boolean(
-    isAdministrator || isManager || isTeamLeader || isAccountsDepartment
-  )
   const [employees, setEmployees] = useState([])
   const [inventoryItems, setInventoryItems] = useState([])
   const [salesEntries, setSalesEntries] = useState([])
@@ -522,6 +522,16 @@ function App() {
   const [leaveReportStatus, setLeaveReportStatus] = useState('all')
   const [leaveReportData, setLeaveReportData] = useState(null)
   const [leaveReportLoading, setLeaveReportLoading] = useState(false)
+
+  const isLeaveAuthority = Boolean(
+    currentEmployee?.is_leave_authority
+    || leaveSummary?.is_leave_authority
+    || (leaveSummary?.my_pending_actions_count && leaveSummary.my_pending_actions_count > 0)
+    || (leaveRequests || []).some((r) => r.can_recommend || r.can_approve)
+  )
+  const canManageLeaves = Boolean(
+    isAdministrator || isManager || isTeamLeader || isAccountsDepartment || isLeaveAuthority
+  )
 
   useEffect(() => () => {
     if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
@@ -5463,10 +5473,13 @@ function App() {
               )}
 
               {activeWorkspaceSection === 'leaves' && (() => {
-                const effectiveLeaveTab = canManageLeaves ? leaveTab : 'mine'
                 const myLeaveList = leaveRequests.filter(
-                  (req) => !canManageLeaves || req.employee_id === currentEmployee?.id
+                  (req) => req.employee_id === currentEmployee?.id
                 )
+                const pendingMyActionList = leaveRequests.filter(
+                  (req) => req.can_recommend || req.can_approve
+                )
+                const effectiveLeaveTab = canManageLeaves ? leaveTab : (pendingMyActionList.length ? 'requests' : 'mine')
 
                 return (
                   <Box className="employee-table-card leave-card" id="leave-management">
@@ -5580,6 +5593,149 @@ function App() {
                       </Box>
                     )}
 
+                    {/* Dedicated Action Required Card for Recommending / Approving Authorities */}
+                    {pendingMyActionList.length > 0 && (
+                      <Paper
+                        elevation={0}
+                        sx={{
+                          p: 2,
+                          mb: 3,
+                          borderRadius: '12px',
+                          border: '1.5px solid #f59e0b',
+                          background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <ThumbUpAltOutlinedIcon sx={{ color: '#d97706', fontSize: '1.5rem' }} />
+                            <Box>
+                              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#92400e', lineHeight: 1.2 }}>
+                                Action Required: Leave Requests Awaiting Your Review
+                              </Typography>
+                              <Typography variant="caption" sx={{ color: '#b45309' }}>
+                                You are the designated authority to review and recommend/approve the following application{pendingMyActionList.length > 1 ? 's' : ''}:
+                              </Typography>
+                            </Box>
+                          </Box>
+                          <Chip
+                            label={`${pendingMyActionList.length} Action Needed`}
+                            color="warning"
+                            size="small"
+                            sx={{ fontWeight: 700 }}
+                          />
+                        </Box>
+                        <TableContainer component={Paper} elevation={0} sx={{ border: '1px solid #fde68a', borderRadius: '8px', bgcolor: '#fff' }}>
+                          <Table size="small">
+                            <TableHead sx={{ bgcolor: '#fffdf5' }}>
+                              <TableRow>
+                                <TableCell sx={{ fontWeight: 700 }}>Applicant</TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>Leave Type &amp; Duration</TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>Dates</TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>Days</TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>Reason</TableCell>
+                                <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
+                                <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {pendingMyActionList.map((req) => (
+                                <TableRow key={req.id} hover>
+                                  <TableCell>
+                                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{req.employee_name}</Typography>
+                                    <Typography variant="caption" sx={{ color: '#666', display: 'block' }}>
+                                      {[req.employee_designation, req.employee_office_location].filter(Boolean).join(' · ')}
+                                    </Typography>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
+                                    <Typography variant="caption" sx={{ color: '#777' }}>
+                                      {req.duration_type === 'half' ? `Half day (${req.half_day_period_label})` : 'Full day'}
+                                    </Typography>
+                                  </TableCell>
+                                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                    {req.start_date === req.end_date ? req.start_date : `${req.start_date} → ${req.end_date}`}
+                                  </TableCell>
+                                  <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
+                                  <TableCell sx={{ maxWidth: 220 }}>
+                                    <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
+                                  </TableCell>
+                                  <TableCell>
+                                    <span className={`role-chip ${req.status === 'recommended' ? 'role-manager' : 'role-team_leader'}`}>
+                                      {req.status_label}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                                    {req.can_recommend && (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          color="warning"
+                                          startIcon={<ThumbUpAltOutlinedIcon />}
+                                          onClick={() => {
+                                            setLeaveBeingRecommended(req)
+                                            setRecommendRemarks('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none', fontWeight: 600 }}
+                                          title="Review and recommend this leave request"
+                                        >
+                                          Recommend
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="error"
+                                          onClick={() => {
+                                            setLeaveBeingRejected(req)
+                                            setRejectionReasonInput('')
+                                          }}
+                                          sx={{ textTransform: 'none' }}
+                                          title="Reject this leave request"
+                                        >
+                                          Reject
+                                        </Button>
+                                      </>
+                                    )}
+                                    {req.can_approve && (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          color="success"
+                                          startIcon={<CheckCircleOutlineRoundedIcon />}
+                                          onClick={() => {
+                                            setLeaveBeingApproved(req)
+                                            setApproveRemarks('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none', fontWeight: 600 }}
+                                          title="Approve this leave request"
+                                        >
+                                          Approve
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="error"
+                                          onClick={() => {
+                                            setLeaveBeingRejected(req)
+                                            setRejectionReasonInput('')
+                                          }}
+                                          sx={{ textTransform: 'none' }}
+                                          title="Reject this leave request"
+                                        >
+                                          Reject
+                                        </Button>
+                                      </>
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </TableContainer>
+                      </Paper>
+                    )}
+
                     {/* Navigation Tabs (Management Only) */}
                     {canManageLeaves && (
                       <Box className="leave-tabs-bar">
@@ -5596,11 +5752,15 @@ function App() {
                           startIcon={<ReceiptLongOutlinedIcon />}
                         >
                           All Applications
-                          {Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) && (
+                          {Boolean(pendingMyActionList.length) ? (
+                            <span className="unread-badge" style={{ marginLeft: 6, background: '#ea580c', color: '#fff' }}>
+                              {pendingMyActionList.length} action{pendingMyActionList.length > 1 ? 's' : ''} needed
+                            </span>
+                          ) : Boolean((leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)) ? (
                             <span className="unread-badge" style={{ marginLeft: 6, background: '#ea580c', color: '#fff' }}>
                               {(leaveSummary?.pending_recommendations_count || 0) + (leaveSummary?.pending_approvals_count || 0)}
                             </span>
-                          )}
+                          ) : null}
                         </Button>
                         <Button
                           className={`leave-tab-btn${leaveTab === 'mine' ? ' active' : ''}`}
@@ -5847,15 +6007,24 @@ function App() {
                     {canManageLeaves && effectiveLeaveTab === 'requests' && (
                       <Box>
                         <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-                          {['all', 'pending', 'recommended', 'approved', 'rejected'].map((st) => (
+                          {['all', 'pending_my_action', 'pending', 'recommended', 'approved', 'rejected'].map((st) => (
                             <Button
                               key={st}
                               size="small"
                               variant={leaveStatusFilter === st ? 'contained' : 'outlined'}
+                              color={st === 'pending_my_action' ? 'warning' : 'primary'}
                               onClick={() => setLeaveStatusFilter(st)}
-                              sx={{ textTransform: 'capitalize' }}
+                              sx={{ textTransform: 'none' }}
                             >
-                              {st === 'pending' ? 'Pending Recommendation' : st === 'recommended' ? 'Recommended (Pending Approval)' : st}
+                              {st === 'all'
+                                ? `All (${leaveRequests.length})`
+                                : st === 'pending_my_action'
+                                  ? `Pending My Action (${pendingMyActionList.length})`
+                                  : st === 'pending'
+                                    ? `Pending Recommendation (${leaveRequests.filter((r) => r.status === 'pending').length})`
+                                    : st === 'recommended'
+                                      ? `Recommended (${leaveRequests.filter((r) => r.status === 'recommended').length})`
+                                      : `${st.charAt(0).toUpperCase() + st.slice(1)} (${leaveRequests.filter((r) => r.status === st).length})`}
                             </Button>
                           ))}
                         </Box>
@@ -5876,7 +6045,12 @@ function App() {
                             </TableHead>
                             <TableBody>
                               {leaveRequests
-                                .filter((req) => leaveStatusFilter === 'all' || req.status === leaveStatusFilter)
+                                .filter((req) => {
+                                  if (leaveStatusFilter === 'pending_my_action') {
+                                    return req.can_recommend || req.can_approve
+                                  }
+                                  return leaveStatusFilter === 'all' || req.status === leaveStatusFilter
+                                })
                                 .map((req) => (
                                   <TableRow key={req.id} hover>
                                     <TableCell>
@@ -6078,6 +6252,68 @@ function App() {
                                     </Typography>
                                   </TableCell>
                                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                                    {req.can_recommend && (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          color="warning"
+                                          startIcon={<ThumbUpAltOutlinedIcon />}
+                                          onClick={() => {
+                                            setLeaveBeingRecommended(req)
+                                            setRecommendRemarks('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none', fontWeight: 600 }}
+                                          title="Review and recommend this leave request"
+                                        >
+                                          Recommend
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="error"
+                                          onClick={() => {
+                                            setLeaveBeingRejected(req)
+                                            setRejectionReasonInput('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none' }}
+                                          title="Reject this leave request"
+                                        >
+                                          Reject
+                                        </Button>
+                                      </>
+                                    )}
+                                    {req.can_approve && (
+                                      <>
+                                        <Button
+                                          size="small"
+                                          variant="contained"
+                                          color="success"
+                                          startIcon={<CheckCircleOutlineRoundedIcon />}
+                                          onClick={() => {
+                                            setLeaveBeingApproved(req)
+                                            setApproveRemarks('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none', fontWeight: 600 }}
+                                          title="Approve this leave request"
+                                        >
+                                          Approve
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="error"
+                                          onClick={() => {
+                                            setLeaveBeingRejected(req)
+                                            setRejectionReasonInput('')
+                                          }}
+                                          sx={{ mr: 1, textTransform: 'none' }}
+                                          title="Reject this leave request"
+                                        >
+                                          Reject
+                                        </Button>
+                                      </>
+                                    )}
                                     {req.can_cancel && (
                                       <Button
                                         size="small"
@@ -6435,7 +6671,7 @@ function App() {
                       fullWidth
                       maxWidth="sm"
                     >
-                      <DialogTitle>Recommend leave request</DialogTitle>
+                      <DialogTitle>Review &amp; Recommend Leave Request</DialogTitle>
                       <DialogContent dividers>
                         <Typography variant="body2" sx={{ mb: 1 }}>
                           <b>Applicant:</b> {leaveBeingRecommended?.employee_name} ({leaveBeingRecommended?.employee_designation})
@@ -6461,7 +6697,7 @@ function App() {
                           Cancel
                         </Button>
                         <Button variant="contained" color="warning" onClick={handleRecommendLeave} disabled={loading}>
-                          {loading ? 'Processing…' : 'Confirm Recommendation'}
+                          {loading ? 'Processing…' : 'Approve & Recommend'}
                         </Button>
                       </DialogActions>
                     </Dialog>

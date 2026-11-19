@@ -99,6 +99,7 @@ def is_leave_manager(user):
     - Managers
     - Team leaders
     - Accounts department (department 'Accounts', designation 'Accountant', or sales access)
+    - Recommending or approving authorities (configured in LeaveAuthorityConfig or on any LeaveRequest)
     """
     if not user or not user.is_authenticated:
         return False
@@ -115,6 +116,20 @@ def is_leave_manager(user):
     dept_name = (profile.department.name if profile.department else '').strip().lower()
     desig = (profile.designation or '').strip().lower()
     if dept_name == 'accounts' or desig == 'accountant' or profile.can_manage_sales or profile.can_manage_employee_directory:
+        return True
+
+    if (
+        LeaveAuthorityConfig.objects.filter(
+            Q(recommending_authority=profile)
+            | Q(recommending_authority_2=profile)
+            | Q(approving_authority=profile)
+        ).exists()
+        or LeaveRequest.objects.filter(
+            Q(recommending_authority=profile)
+            | Q(recommending_authority_2=profile)
+            | Q(approving_authority=profile)
+        ).exists()
+    ):
         return True
 
     return False
@@ -167,10 +182,25 @@ class LeaveRequestListCreateView(APIView):
                     queryset = queryset.none()
             elif scope == 'pending_my_action':
                 if profile:
-                    queryset = queryset.filter(
+                    direct_filter = (
                         (Q(status=LeaveRequest.Status.PENDING) & (Q(recommending_authority=profile) | Q(recommending_authority_2=profile)))
                         | Q(status=LeaveRequest.Status.RECOMMENDED, approving_authority=profile)
                     )
+                    configured_offices = LeaveAuthorityConfig.objects.filter(
+                        Q(recommending_authority=profile) | Q(recommending_authority_2=profile)
+                    ).exclude(office_location__isnull=True).values_list('office_location_id', flat=True)
+                    configured_depts = LeaveAuthorityConfig.objects.filter(
+                        Q(recommending_authority=profile) | Q(recommending_authority_2=profile)
+                    ).exclude(department__isnull=True).values_list('department_id', flat=True)
+
+                    office_dept_pending = Q(
+                        status=LeaveRequest.Status.PENDING,
+                        employee__office_location_id__in=list(configured_offices),
+                    ) | Q(
+                        status=LeaveRequest.Status.PENDING,
+                        employee__department_id__in=list(configured_depts),
+                    )
+                    queryset = queryset.filter(direct_filter | office_dept_pending).distinct()
 
         status_param = request.query_params.get('status')
         if status_param and status_param != 'all':
@@ -310,6 +340,10 @@ class LeaveRecommendView(APIView):
                 or (leave.recommending_authority_2_id and leave.recommending_authority_2_id == profile.id)
             )
         )
+        if not is_assigned_recommender and profile and leave.employee:
+            rec_1, rec_2, _ = resolve_authorities_for_employee(leave.employee)
+            if (rec_1 and rec_1.id == profile.id) or (rec_2 and rec_2.id == profile.id):
+                is_assigned_recommender = True
 
         if not (is_admin or is_assigned_recommender):
             raise PermissionDenied('You are not authorized to recommend this leave request.')
@@ -365,6 +399,10 @@ class LeaveApproveView(APIView):
 
         is_admin = role == EmployeeProfile.Role.ADMIN or request.user.is_staff or request.user.is_superuser
         is_assigned_approver = bool(profile and leave.approving_authority_id == profile.id)
+        if not is_assigned_approver and profile and leave.employee:
+            _, _, appr = resolve_authorities_for_employee(leave.employee)
+            if appr and appr.id == profile.id:
+                is_assigned_approver = True
 
         if not (is_admin or is_assigned_approver):
             raise PermissionDenied('You are not authorized to approve this leave request.')
@@ -415,6 +453,12 @@ class LeaveRejectView(APIView):
             )
         )
         is_assigned_approver = bool(profile and leave.approving_authority_id == profile.id)
+        if profile and leave.employee:
+            rec_1, rec_2, appr = resolve_authorities_for_employee(leave.employee)
+            if (rec_1 and rec_1.id == profile.id) or (rec_2 and rec_2.id == profile.id):
+                is_assigned_recommender = True
+            if appr and appr.id == profile.id:
+                is_assigned_approver = True
 
         if not (is_admin or is_assigned_recommender or is_assigned_approver):
             raise PermissionDenied('You are not authorized to reject this leave request.')

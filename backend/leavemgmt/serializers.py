@@ -214,18 +214,33 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
     def get_recommended_by_name(self, obj):
         if not obj.recommended_by:
             return None
+        try:
+            if hasattr(obj.recommended_by, 'employee_profile') and obj.recommended_by.employee_profile.full_name:
+                return obj.recommended_by.employee_profile.full_name
+        except Exception:
+            pass
         name = obj.recommended_by.get_full_name().strip()
         return name if name else obj.recommended_by.username
 
     def get_approved_by_name(self, obj):
         if not obj.approved_by:
             return None
+        try:
+            if hasattr(obj.approved_by, 'employee_profile') and obj.approved_by.employee_profile.full_name:
+                return obj.approved_by.employee_profile.full_name
+        except Exception:
+            pass
         name = obj.approved_by.get_full_name().strip()
         return name if name else obj.approved_by.username
 
     def get_rejected_by_name(self, obj):
         if not obj.rejected_by:
             return None
+        try:
+            if hasattr(obj.rejected_by, 'employee_profile') and obj.rejected_by.employee_profile.full_name:
+                return obj.rejected_by.employee_profile.full_name
+        except Exception:
+            pass
         name = obj.rejected_by.get_full_name().strip()
         return name if name else obj.rejected_by.username
 
@@ -253,6 +268,11 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             or (obj.recommending_authority_2_id and obj.recommending_authority_2_id == profile.id)
         ):
             return True
+        if profile and obj.employee:
+            from .views import resolve_authorities_for_employee
+            rec1, rec2, _ = resolve_authorities_for_employee(obj.employee)
+            if (rec1 and rec1.id == profile.id) or (rec2 and rec2.id == profile.id):
+                return True
         return False
 
     def get_can_approve(self, obj):
@@ -265,6 +285,11 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             return True
         if profile and obj.approving_authority_id == profile.id:
             return True
+        if profile and obj.employee:
+            from .views import resolve_authorities_for_employee
+            _, _, appr = resolve_authorities_for_employee(obj.employee)
+            if appr and appr.id == profile.id:
+                return True
         return False
 
     def get_can_cancel(self, obj):
