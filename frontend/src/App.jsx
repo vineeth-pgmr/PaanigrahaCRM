@@ -76,6 +76,8 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import TodayOutlinedIcon from '@mui/icons-material/TodayOutlined'
 import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined'
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined'
+import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined'
+import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import './App.css'
 
 const rawApiUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
@@ -506,8 +508,20 @@ function App() {
   const [selectedAuthorityScope, setSelectedAuthorityScope] = useState('office')
   const [selectedAuthorityOfficeId, setSelectedAuthorityOfficeId] = useState('')
   const [selectedRecommenderId, setSelectedRecommenderId] = useState('')
+  const [selectedRecommender2Id, setSelectedRecommender2Id] = useState('')
   const [selectedApproverId, setSelectedApproverId] = useState('')
   const [deletingAuthorityConfig, setDeletingAuthorityConfig] = useState(null)
+  const [leaveBeingDeleted, setLeaveBeingDeleted] = useState(null)
+
+  // Monthly Leave Report states
+  const [leaveReportOpen, setLeaveReportOpen] = useState(false)
+  const [leaveReportYear, setLeaveReportYear] = useState(() => new Date().getFullYear())
+  const [leaveReportMonth, setLeaveReportMonth] = useState(() => new Date().getMonth() + 1)
+  const [leaveReportOffice, setLeaveReportOffice] = useState('')
+  const [leaveReportDept, setLeaveReportDept] = useState('')
+  const [leaveReportStatus, setLeaveReportStatus] = useState('all')
+  const [leaveReportData, setLeaveReportData] = useState(null)
+  const [leaveReportLoading, setLeaveReportLoading] = useState(false)
 
   useEffect(() => () => {
     if (imagePreviewUrl.current) URL.revokeObjectURL(imagePreviewUrl.current)
@@ -909,7 +923,7 @@ function App() {
         setNotifications(data.results || [])
         setUnreadNotificationsCount(data.unread_count || 0)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [token])
 
   const handleMarkNotificationRead = async (id) => {
@@ -919,7 +933,7 @@ function App() {
         setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)))
         setUnreadNotificationsCount((prev) => Math.max(0, prev - 1))
       }
-    } catch {}
+    } catch { }
   }
 
   const handleMarkAllNotificationsRead = async () => {
@@ -929,7 +943,7 @@ function App() {
         setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
         setUnreadNotificationsCount(0)
       }
-    } catch {}
+    } catch { }
   }
 
   const handleClearNotification = async (id) => {
@@ -944,7 +958,7 @@ function App() {
           return prev.filter((n) => n.id !== id)
         })
       }
-    } catch {}
+    } catch { }
   }
 
   const handleClearAllNotifications = async () => {
@@ -954,7 +968,7 @@ function App() {
         setNotifications([])
         setUnreadNotificationsCount(0)
       }
-    } catch {}
+    } catch { }
   }
 
   const fetchLeaveMatrix = useCallback((year, month) => {
@@ -966,7 +980,7 @@ function App() {
         const data = await res.json()
         setLeaveMatrix(data)
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLeaveMatrixLoading(false))
   }, [token])
 
@@ -978,7 +992,7 @@ function App() {
         const data = await res.json()
         setLeaveRequests(data)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [token])
 
   const fetchLeaveSummary = useCallback(() => {
@@ -989,7 +1003,7 @@ function App() {
         const data = await res.json()
         setLeaveSummary(data)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [token])
 
   const fetchLeaveAuthorities = useCallback(() => {
@@ -1000,7 +1014,7 @@ function App() {
         const data = await res.json()
         setLeaveAuthorities(data)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [token])
 
   const navigatePreviousMonth = () => {
@@ -1599,12 +1613,14 @@ function App() {
       setSelectedAuthorityScope(config.is_global_default ? 'global' : 'office')
       setSelectedAuthorityOfficeId(config.office_location_id || '')
       setSelectedRecommenderId(config.recommending_authority_id || '')
+      setSelectedRecommender2Id(config.recommending_authority_2_id || '')
       setSelectedApproverId(config.approving_authority_id || '')
     } else {
       setEditingAuthorityConfig(null)
       setSelectedAuthorityScope(defaultScope)
       setSelectedAuthorityOfficeId('')
       setSelectedRecommenderId('')
+      setSelectedRecommender2Id('')
       setSelectedApproverId('')
     }
     setAuthorityConfigOpen(true)
@@ -1620,6 +1636,7 @@ function App() {
     try {
       const payload = {
         recommending_authority_id: selectedRecommenderId || null,
+        recommending_authority_2_id: selectedRecommender2Id || null,
         approving_authority_id: selectedApproverId || null,
         is_global_default: selectedAuthorityScope === 'global',
         office_location_id: selectedAuthorityScope === 'office' ? selectedAuthorityOfficeId : null,
@@ -1663,6 +1680,233 @@ function App() {
       showNotice(err.message || 'Unable to delete authority rule.', 'error')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleDeleteLeaveRequest = async () => {
+    if (!leaveBeingDeleted?.id) return
+    setLoading(true)
+    try {
+      const res = await apiFetch(`${API_URL}/leave-requests/${leaveBeingDeleted.id}/`, {
+        method: 'DELETE',
+      })
+      const data = await parseJsonResponse(res)
+      if (!res.ok) throw new Error(getErrorMessage(data))
+
+      showNotice(data.message || `Leave request #${leaveBeingDeleted.id} deleted successfully.`)
+      setLeaveBeingDeleted(null)
+      fetchLeaveRequests()
+      fetchLeaveSummary()
+      if (canManageLeaves) {
+        fetchLeaveMatrix(leaveMatrixYear, leaveMatrixMonth)
+      }
+    } catch (err) {
+      showNotice(err.message || 'Unable to delete leave request.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const fetchLeaveReport = useCallback(async (year, month, office = '', dept = '', st = 'all') => {
+    if (!token) return
+    setLeaveReportLoading(true)
+    try {
+      const params = new URLSearchParams({
+        year: String(year),
+        month: String(month),
+      })
+      if (office) params.append('office', office)
+      if (dept) params.append('department', dept)
+      if (st && st !== 'all') params.append('status', st)
+
+      const res = await apiFetch(`${API_URL}/leave-report/?${params.toString()}`)
+      const data = await parseJsonResponse(res)
+      if (!res.ok) throw new Error(getErrorMessage(data))
+      setLeaveReportData(data)
+    } catch (err) {
+      showNotice(err.message || 'Unable to load leave report.', 'error')
+    } finally {
+      setLeaveReportLoading(false)
+    }
+  }, [token])
+
+  const handleOpenLeaveReportDialog = () => {
+    const curYear = new Date().getFullYear()
+    const curMonth = new Date().getMonth() + 1
+    setLeaveReportYear(curYear)
+    setLeaveReportMonth(curMonth)
+    setLeaveReportOffice('')
+    setLeaveReportDept('')
+    setLeaveReportStatus('all')
+    setLeaveReportOpen(true)
+    fetchLeaveReport(curYear, curMonth, '', '', 'all')
+  }
+
+  const downloadLeaveReportExcel = () => {
+    const params = new URLSearchParams({
+      year: String(leaveReportYear),
+      month: String(leaveReportMonth),
+      export: 'excel',
+    })
+    if (leaveReportOffice) params.append('office', leaveReportOffice)
+    if (leaveReportDept) params.append('department', leaveReportDept)
+    if (leaveReportStatus && leaveReportStatus !== 'all') params.append('status', leaveReportStatus)
+
+    apiFetch(`${API_URL}/leave-report/?${params.toString()}`)
+      .then((res) => {
+        if (!res.ok) throw new Error('Download failed')
+        return res.blob()
+      })
+      .then((blob) => {
+        const url = window.URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `Leave_Report_${leaveReportData?.period?.month_name?.replace(' ', '_') || 'Month'}.csv`
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        window.URL.revokeObjectURL(url)
+        showNotice('Excel / CSV report downloaded successfully!')
+      })
+      .catch((err) => {
+        showNotice(err.message || 'Unable to download Excel report.', 'error')
+      })
+  }
+
+  const downloadLeaveReportPdf = async () => {
+    if (!leaveReportData?.records) return
+    try {
+      const { jsPDF } = await import('jspdf')
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      const left = 14
+      const right = pageWidth - 14
+
+      // Header
+      pdf.setFontSize(16)
+      pdf.setFont('helvetica', 'bold')
+      pdf.setTextColor(20, 30, 70)
+      pdf.text('Paanigraha CRM — Monthly Leave & Attendance Report', left, 14)
+
+      pdf.setFontSize(9)
+      pdf.setFont('helvetica', 'normal')
+      pdf.setTextColor(110, 115, 130)
+      pdf.text(
+        `Period: ${leaveReportData?.period?.month_name || ''}   ·   Generated on: ${new Date().toLocaleDateString('en-GB')}`,
+        left,
+        20,
+      )
+
+      // Summary Banner
+      pdf.setDrawColor(215, 225, 245)
+      pdf.setFillColor(246, 249, 255)
+      pdf.roundedRect(left, 23, right - left, 14, 2, 2, 'FD')
+
+      pdf.setFontSize(9)
+      pdf.setTextColor(30, 45, 95)
+      const s = leaveReportData?.summary || {}
+      const summaryText = `Total Applications: ${s.total_applications || 0}   |   Approved Leaves: ${s.approved_count || 0} (${s.total_days_approved || 0} Days Taken)   |   Awaiting Action: ${s.pending_count || 0}   |   Rejected: ${s.rejected_count || 0}`
+      pdf.text(summaryText, left + 4, 32)
+
+      // Table Setup
+      const headers = [
+        'Sl', 'Employee Name', 'Emp ID', 'Office', 'Department', 'Type', 'Dur', 'Dates', 'Days', 'Status', 'Recommender(s)', 'Approver', 'Reason'
+      ]
+      const colWidths = [10, 36, 18, 22, 22, 16, 14, 30, 12, 20, 30, 24, 35]
+      const scale = (right - left) / colWidths.reduce((a, b) => a + b, 0)
+      const widths = colWidths.map((w) => w * scale)
+
+      let y = 44
+
+      const drawTableHeader = () => {
+        pdf.setFillColor(236, 242, 254)
+        pdf.rect(left, y - 4, right - left, 7, 'F')
+        pdf.setFont('helvetica', 'bold')
+        pdf.setFontSize(8)
+        pdf.setTextColor(30, 40, 70)
+        let curX = left + 1
+        headers.forEach((h, i) => {
+          pdf.text(h, curX, y)
+          curX += widths[i]
+        })
+        pdf.setDrawColor(195, 205, 225)
+        pdf.line(left, y + 3, right, y + 3)
+        y += 7
+      }
+
+      drawTableHeader()
+
+      // Rows
+      pdf.setFont('helvetica', 'normal')
+      pdf.setFontSize(7.5)
+      const records = leaveReportData.records || []
+
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i]
+        if (y > pageHeight - 16) {
+          pdf.addPage()
+          y = 16
+          drawTableHeader()
+        }
+
+        if (i % 2 === 1) {
+          pdf.setFillColor(252, 253, 255)
+          pdf.rect(left, y - 3.5, right - left, 6, 'F')
+        }
+
+        let curX = left + 1
+        const datesStr = r.start_date === r.end_date ? r.start_date : `${r.start_date} → ${r.end_date}`
+        const durStr = r.duration_type === 'half' ? '½ Day' : 'Full'
+
+        const rowValues = [
+          String(r.sl_no),
+          (r.employee_name || '').slice(0, 22),
+          r.employee_code || '',
+          (r.office_location || '').slice(0, 14),
+          (r.department || '').slice(0, 14),
+          (r.leave_type_label || '').replace(' Leave', '').slice(0, 10),
+          durStr,
+          datesStr,
+          `${r.total_days}d`,
+          r.status_label,
+          (r.recommending_authorities || '').slice(0, 20),
+          (r.approving_authority || '').slice(0, 16),
+          (r.reason || '').slice(0, 24),
+        ]
+
+        rowValues.forEach((val, ci) => {
+          if (ci === 9) {
+            if (r.status === 'approved') pdf.setTextColor(22, 101, 52)
+            else if (r.status === 'recommended') pdf.setTextColor(30, 64, 175)
+            else if (r.status === 'pending') pdf.setTextColor(180, 83, 9)
+            else if (r.status === 'rejected') pdf.setTextColor(185, 28, 28)
+            else pdf.setTextColor(100, 100, 100)
+          } else {
+            pdf.setTextColor(40, 40, 40)
+          }
+          pdf.text(val, curX, y)
+          curX += widths[ci]
+        })
+
+        pdf.setDrawColor(240, 243, 250)
+        pdf.line(left, y + 2.5, right, y + 2.5)
+        y += 6
+      }
+
+      // Page numbers in footer
+      const totalPages = pdf.internal.getNumberOfPages()
+      for (let p = 1; p <= totalPages; p++) {
+        pdf.setPage(p)
+        pdf.setFontSize(7)
+        pdf.setTextColor(150)
+        pdf.text(`Paanigraha CRM Monthly Leave Report · Page ${p} of ${totalPages}`, left, pageHeight - 6)
+      }
+
+      pdf.save(`Leave_Report_${leaveReportData?.period?.month_name?.replace(' ', '_') || 'Month'}.pdf`)
+      showNotice('PDF report downloaded successfully!')
+    } catch (err) {
+      showNotice(err.message || 'Unable to download PDF report.', 'error')
     }
   }
 
@@ -2329,7 +2573,7 @@ function App() {
   const salesAmountReceivedValue = salesPaymentStatus === 'paid'
     ? (
       salesEntryBeingEdited
-      && String(salesEntryBeingEdited.plan_id) === salesSelectedPlanId
+        && String(salesEntryBeingEdited.plan_id) === salesSelectedPlanId
         ? salesEntryBeingEdited.amount
         : selectedSalesPlan?.amount || ''
     )
@@ -2358,9 +2602,9 @@ function App() {
   const locationSalesNames = (
     isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
       ? organizationOptions.office_locations.filter((location) => (
-          (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
-          || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
-        ))
+        (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+        || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+      ))
       : organizationOptions.office_locations
   ).map((loc) => ({
     id: loc.id,
@@ -2447,9 +2691,9 @@ function App() {
   const visibleOfficeLocationSummaries = (
     isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
       ? officeLocationSummaries.filter((location) => (
-          (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
-          || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
-        ))
+        (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
+        || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
+      ))
       : officeLocationSummaries
   )
   const allLocationsEmployeeCount = visibleOfficeLocationSummaries.reduce(
@@ -2968,45 +3212,45 @@ function App() {
                 'sales-deleted',
                 'leaves',
               ].includes(activeWorkspaceSection) && (
-                <Box className={`management-intro${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-management-intro' : ''}`} id="dashboard">
-                  <Box className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-intro-left' : undefined}>
-                    <span className="auth-kicker">
-                      {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
-                        ? 'ACCOUNTS WORKSPACE'
-                        : currentEmployee?.role === 'admin'
-                          ? 'ADMINISTRATION'
-                          : 'TEAM MANAGEMENT'}
-                    </span>
-                    <Typography component="h1" className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-dashboard-title' : undefined}>
-                      {isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? (
-                        <>Accounts &amp; Sales <span>Dashboard.</span></>
-                      ) : (
-                        <>Build a team<br />that <span>belongs.</span></>
-                      )}
-                    </Typography>
-                  </Box>
-                  <Typography className={`management-description${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-intro-desc' : ''}`}>
-                    {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
-                      ? 'Review sales performance, track collections, and manage client payments.'
-                      : canManageAccounts
-                        ? 'Create an account with the right role and make it easy for your team to get started.'
-                        : 'Browse employee records and manage account access from one place.'}
-                  </Typography>
-                  {canManageAccounts && (!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (
-                    <Box className="management-role-note">
-                      <span className="role-note-icon"><Groups2OutlinedIcon /></span>
-                      <span>
-                        <b>{ROLE_LABELS[currentEmployee?.role] || 'Team manager'}</b>
-                        <small>
-                          {currentEmployee?.role === 'admin'
-                            ? 'You can create administrator, manager, team leader and employee accounts.'
-                            : 'You can create employee and team leader accounts.'}
-                        </small>
+                  <Box className={`management-intro${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-management-intro' : ''}`} id="dashboard">
+                    <Box className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-intro-left' : undefined}>
+                      <span className="auth-kicker">
+                        {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
+                          ? 'ACCOUNTS WORKSPACE'
+                          : currentEmployee?.role === 'admin'
+                            ? 'ADMINISTRATION'
+                            : 'TEAM MANAGEMENT'}
                       </span>
+                      <Typography component="h1" className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-dashboard-title' : undefined}>
+                        {isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? (
+                          <>Accounts &amp; Sales <span>Dashboard.</span></>
+                        ) : (
+                          <>Build a team<br />that <span>belongs.</span></>
+                        )}
+                      </Typography>
                     </Box>
-                  )}
-                </Box>
-              )}
+                    <Typography className={`management-description${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-intro-desc' : ''}`}>
+                      {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
+                        ? 'Review sales performance, track collections, and manage client payments.'
+                        : canManageAccounts
+                          ? 'Create an account with the right role and make it easy for your team to get started.'
+                          : 'Browse employee records and manage account access from one place.'}
+                    </Typography>
+                    {canManageAccounts && (!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (
+                      <Box className="management-role-note">
+                        <span className="role-note-icon"><Groups2OutlinedIcon /></span>
+                        <span>
+                          <b>{ROLE_LABELS[currentEmployee?.role] || 'Team manager'}</b>
+                          <small>
+                            {currentEmployee?.role === 'admin'
+                              ? 'You can create administrator, manager, team leader and employee accounts.'
+                              : 'You can create employee and team leader accounts.'}
+                          </small>
+                        </span>
+                      </Box>
+                    )}
+                  </Box>
+                )}
 
               {canManageAccounts && (
                 <CreateFormContainer
@@ -3028,370 +3272,370 @@ function App() {
                   >
                     <CloseRoundedIcon />
                   </IconButton>
-                <Box className="auth-heading">
-                  <span className="auth-kicker">NEW TEAM MEMBER</span>
-                  <Typography component="h2">Create an account</Typography>
-                  <Typography>Add a team member and set their workspace access.</Typography>
-                </Box>
-                <Box component="form" onSubmit={handleCreateEmployee} className="auth-form create-form">
-                  <Box className="register-grid">
-                    <TextField
-                      name="employee_id"
-                      label="Employee ID"
-                      placeholder="e.g. EMP-001"
-                      required
-                      inputProps={{ maxLength: 32 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><BadgeOutlinedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="username"
-                      label="Username"
-                      placeholder="e.g. alexmorgan"
-                      required
-                      autoComplete="username"
-                      inputProps={{ maxLength: 150 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><PersonOutlineRoundedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="full_name"
-                      label="Full name"
-                      placeholder="e.g. Alex Morgan"
-                      required
-                      autoComplete="name"
-                      inputProps={{ maxLength: 150 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><PersonOutlineRoundedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="designation"
-                      label="Designation"
-                      placeholder="e.g. Product designer"
-                      required
-                      inputProps={{ maxLength: 100 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><BadgeOutlinedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="office_location_id"
-                      label="Office location"
-                      select
-                      InputLabelProps={{ shrink: true }}
-                      required
-                      defaultValue=""
-                      helperText={organizationOptions.office_locations.length
-                        ? ''
-                        : 'Ask an administrator to add office locations.'}
-                    >
-                      {organizationOptions.office_locations.map((option) => (
-                        <MenuItem value={option.id} key={option.id}>{option.name}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      name="department_id"
-                      label="Department"
-                      select
-                      InputLabelProps={{ shrink: true }}
-                      required
-                      defaultValue=""
-                      helperText={organizationOptions.departments.length
-                        ? ''
-                        : 'Ask an administrator to add departments.'}
-                    >
-                      {organizationOptions.departments.map((option) => (
-                        <MenuItem value={option.id} key={option.id}>{option.name}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      name="role"
-                      label="Role"
-                      select
-                      InputLabelProps={{ shrink: true }}
-                      required
-                      defaultValue={allowedRoles[0] || ''}
-                    >
-                      {allowedRoles.map((role) => (
-                        <MenuItem value={role} key={role}>{ROLE_LABELS[role]}</MenuItem>
-                      ))}
-                    </TextField>
-                    <TextField
-                      name="date_of_birth"
-                      label="Date of birth"
-                      type="date"
-                      required
-                      value={createDateOfBirth}
-                      onChange={(event) => setCreateDateOfBirth(event.target.value)}
-                      slotProps={{ inputLabel: { shrink: true } }}
-                      inputProps={{ max: TODAY }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><CalendarMonthOutlinedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      label="Age"
-                      value={calculateAge(createDateOfBirth)}
-                      InputProps={{ readOnly: true }}
-                      helperText="Calculated automatically from date of birth."
-                    />
-                    <TextField
-                      name="office_phone"
-                      label="Office phone"
-                      placeholder="+1 (555) 555-1234"
-                      inputProps={{ maxLength: 20 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <PhoneIphoneOutlinedIcon />
-                          </InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="personal_email"
-                      label="Personal email"
-                      type="email"
-                      placeholder="name@example.com"
-                      inputProps={{ maxLength: 254 }}
-                    />
-                    <TextField
-                      name="date_of_joining"
-                      label="Date of joining"
-                      type="date"
-                      value={createDateOfJoining}
-                      onChange={(event) => setCreateDateOfJoining(event.target.value)}
-                      slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                    <TextField
-                      name="date_of_leaving"
-                      label="Date of leaving"
-                      type="date"
-                      value={createDateOfLeaving}
-                      onChange={(event) => setCreateDateOfLeaving(event.target.value)}
-                      slotProps={{ inputLabel: { shrink: true } }}
-                    />
-                    <TextField
-                      name="basic_salary"
-                      label="Basic salary"
-                      type="number"
-                      inputProps={{ min: 0, step: '0.01' }}
-                    />
-                    <TextField
-                      name="phone_number"
-                      label="Phone number"
-                      placeholder="+1 (555) 555-1234"
-                      required
-                      autoComplete="tel"
-                      inputProps={{ maxLength: 20 }}
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><PhoneIphoneOutlinedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <Typography component="h3" className="register-section-title">
-                      Additional contact
-                    </Typography>
-                    <TextField
-                      name="additional_contact_number"
-                      label="Additional contact number"
-                      placeholder="+91 98765 43210"
-                      inputProps={{ maxLength: 20 }}
-                    />
-                    <TextField
-                      name="additional_contact_relation"
-                      label="Relation to additional contact"
-                      placeholder="e.g. Parent, spouse"
-                      inputProps={{ maxLength: 100 }}
-                    />
-                    <Typography component="h3" className="register-section-title">
-                      Qualification
-                    </Typography>
-                    <TextField
-                      name="basic_qualification"
-                      label="Basic qualification"
-                      select
-                      InputLabelProps={{ shrink: true }}
-                      defaultValue=""
-                    >
-                      <MenuItem value="below_10th">Below 10th</MenuItem>
-                      <MenuItem value="sslc">SSLC</MenuItem>
-                      <MenuItem value="plus_two">+2</MenuItem>
-                      <MenuItem value="graduate">Graduate</MenuItem>
-                      <MenuItem value="post_graduate">Post Graduate</MenuItem>
-                    </TextField>
-                    <TextField
-                      name="qualification_details"
-                      label="Qualification details"
-                      placeholder="Course, institution, year, etc."
-                      multiline
-                      minRows={2}
-                      className="register-field-full"
-                    />
-                    <Typography component="h3" className="register-section-title">
-                      Address
-                    </Typography>
-                    <TextField
-                      name="address"
-                      label="Address"
-                      placeholder="Enter the employee's address"
-                      multiline
-                      minRows={3}
-                      className="register-field-full"
-                    />
-                    <Typography component="h3" className="register-section-title">
-                      Identity and bank details
-                    </Typography>
-                    <TextField
-                      name="aadhaar_number"
-                      label="Aadhaar number"
-                      inputProps={{ maxLength: 12, inputMode: 'numeric' }}
-                      autoComplete="off"
-                    />
-                    <TextField
-                      name="bank_name"
-                      label="Bank name"
-                      inputProps={{ maxLength: 100 }}
-                    />
-                    <TextField
-                      name="account_number"
-                      label="Account number"
-                      inputProps={{ maxLength: 34, inputMode: 'numeric' }}
-                      autoComplete="off"
-                    />
-                    <TextField
-                      name="ifsc_code"
-                      label="IFSC code"
-                      inputProps={{ maxLength: 11 }}
-                      autoComplete="off"
-                    />
-                    <TextField
-                      name="password"
-                      label="Password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="new-password"
-                      helperText="Use at least 8 characters."
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><LockOutlinedIcon /></InputAdornment>
-                        ),
-                      }}
-                    />
-                    <TextField
-                      name="confirm_password"
-                      label="Confirm password"
-                      type={showPassword ? 'text' : 'password'}
-                      required
-                      autoComplete="new-password"
-                      InputProps={{
-                        startAdornment: (
-                          <InputAdornment position="start"><LockOutlinedIcon /></InputAdornment>
-                        ),
-                        endAdornment: (
-                          <InputAdornment position="end">
-                            <IconButton
-                              aria-label="Toggle password visibility"
-                              onClick={() => setShowPassword((visible) => !visible)}
-                              edge="end"
-                              size="small"
-                            >
-                              <VisibilityOutlinedIcon fontSize="small" />
-                            </IconButton>
-                          </InputAdornment>
-                        ),
-                      }}
-                    />
-                    {isAdministrator && (
-                      <FormControlLabel
-                        className="register-field-full employee-management-access-control"
-                        control={
-                          <Checkbox
-                            name="can_manage_employee_directory"
-                            value="true"
-                            color="primary"
-                          />
-                        }
-                        label="Allow Employee Mgmt access"
-                      />
-                    )}
-                    {isAdministrator && (
-                      <FormControlLabel
-                        className="register-field-full employee-management-access-control"
-                        control={
-                          <Checkbox
-                            name="can_manage_inventory"
-                            value="true"
-                            color="primary"
-                          />
-                        }
-                        label="Allow Inventory Mgmt access"
-                      />
-                    )}
-                    {isAdministrator && (
-                      <FormControlLabel
-                        className="register-field-full employee-management-access-control"
-                        control={
-                          <Checkbox
-                            name="can_manage_sales"
-                            value="true"
-                            color="primary"
-                          />
-                        }
-                        label="Allow Sales access"
-                      />
-                    )}
+                  <Box className="auth-heading">
+                    <span className="auth-kicker">NEW TEAM MEMBER</span>
+                    <Typography component="h2">Create an account</Typography>
+                    <Typography>Add a team member and set their workspace access.</Typography>
                   </Box>
+                  <Box component="form" onSubmit={handleCreateEmployee} className="auth-form create-form">
+                    <Box className="register-grid">
+                      <TextField
+                        name="employee_id"
+                        label="Employee ID"
+                        placeholder="e.g. EMP-001"
+                        required
+                        inputProps={{ maxLength: 32 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><BadgeOutlinedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="username"
+                        label="Username"
+                        placeholder="e.g. alexmorgan"
+                        required
+                        autoComplete="username"
+                        inputProps={{ maxLength: 150 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><PersonOutlineRoundedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="full_name"
+                        label="Full name"
+                        placeholder="e.g. Alex Morgan"
+                        required
+                        autoComplete="name"
+                        inputProps={{ maxLength: 150 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><PersonOutlineRoundedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="designation"
+                        label="Designation"
+                        placeholder="e.g. Product designer"
+                        required
+                        inputProps={{ maxLength: 100 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><BadgeOutlinedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="office_location_id"
+                        label="Office location"
+                        select
+                        InputLabelProps={{ shrink: true }}
+                        required
+                        defaultValue=""
+                        helperText={organizationOptions.office_locations.length
+                          ? ''
+                          : 'Ask an administrator to add office locations.'}
+                      >
+                        {organizationOptions.office_locations.map((option) => (
+                          <MenuItem value={option.id} key={option.id}>{option.name}</MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        name="department_id"
+                        label="Department"
+                        select
+                        InputLabelProps={{ shrink: true }}
+                        required
+                        defaultValue=""
+                        helperText={organizationOptions.departments.length
+                          ? ''
+                          : 'Ask an administrator to add departments.'}
+                      >
+                        {organizationOptions.departments.map((option) => (
+                          <MenuItem value={option.id} key={option.id}>{option.name}</MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        name="role"
+                        label="Role"
+                        select
+                        InputLabelProps={{ shrink: true }}
+                        required
+                        defaultValue={allowedRoles[0] || ''}
+                      >
+                        {allowedRoles.map((role) => (
+                          <MenuItem value={role} key={role}>{ROLE_LABELS[role]}</MenuItem>
+                        ))}
+                      </TextField>
+                      <TextField
+                        name="date_of_birth"
+                        label="Date of birth"
+                        type="date"
+                        required
+                        value={createDateOfBirth}
+                        onChange={(event) => setCreateDateOfBirth(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                        inputProps={{ max: TODAY }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><CalendarMonthOutlinedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        label="Age"
+                        value={calculateAge(createDateOfBirth)}
+                        InputProps={{ readOnly: true }}
+                        helperText="Calculated automatically from date of birth."
+                      />
+                      <TextField
+                        name="office_phone"
+                        label="Office phone"
+                        placeholder="+1 (555) 555-1234"
+                        inputProps={{ maxLength: 20 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start">
+                              <PhoneIphoneOutlinedIcon />
+                            </InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="personal_email"
+                        label="Personal email"
+                        type="email"
+                        placeholder="name@example.com"
+                        inputProps={{ maxLength: 254 }}
+                      />
+                      <TextField
+                        name="date_of_joining"
+                        label="Date of joining"
+                        type="date"
+                        value={createDateOfJoining}
+                        onChange={(event) => setCreateDateOfJoining(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      />
+                      <TextField
+                        name="date_of_leaving"
+                        label="Date of leaving"
+                        type="date"
+                        value={createDateOfLeaving}
+                        onChange={(event) => setCreateDateOfLeaving(event.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                      />
+                      <TextField
+                        name="basic_salary"
+                        label="Basic salary"
+                        type="number"
+                        inputProps={{ min: 0, step: '0.01' }}
+                      />
+                      <TextField
+                        name="phone_number"
+                        label="Phone number"
+                        placeholder="+1 (555) 555-1234"
+                        required
+                        autoComplete="tel"
+                        inputProps={{ maxLength: 20 }}
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><PhoneIphoneOutlinedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <Typography component="h3" className="register-section-title">
+                        Additional contact
+                      </Typography>
+                      <TextField
+                        name="additional_contact_number"
+                        label="Additional contact number"
+                        placeholder="+91 98765 43210"
+                        inputProps={{ maxLength: 20 }}
+                      />
+                      <TextField
+                        name="additional_contact_relation"
+                        label="Relation to additional contact"
+                        placeholder="e.g. Parent, spouse"
+                        inputProps={{ maxLength: 100 }}
+                      />
+                      <Typography component="h3" className="register-section-title">
+                        Qualification
+                      </Typography>
+                      <TextField
+                        name="basic_qualification"
+                        label="Basic qualification"
+                        select
+                        InputLabelProps={{ shrink: true }}
+                        defaultValue=""
+                      >
+                        <MenuItem value="below_10th">Below 10th</MenuItem>
+                        <MenuItem value="sslc">SSLC</MenuItem>
+                        <MenuItem value="plus_two">+2</MenuItem>
+                        <MenuItem value="graduate">Graduate</MenuItem>
+                        <MenuItem value="post_graduate">Post Graduate</MenuItem>
+                      </TextField>
+                      <TextField
+                        name="qualification_details"
+                        label="Qualification details"
+                        placeholder="Course, institution, year, etc."
+                        multiline
+                        minRows={2}
+                        className="register-field-full"
+                      />
+                      <Typography component="h3" className="register-section-title">
+                        Address
+                      </Typography>
+                      <TextField
+                        name="address"
+                        label="Address"
+                        placeholder="Enter the employee's address"
+                        multiline
+                        minRows={3}
+                        className="register-field-full"
+                      />
+                      <Typography component="h3" className="register-section-title">
+                        Identity and bank details
+                      </Typography>
+                      <TextField
+                        name="aadhaar_number"
+                        label="Aadhaar number"
+                        inputProps={{ maxLength: 12, inputMode: 'numeric' }}
+                        autoComplete="off"
+                      />
+                      <TextField
+                        name="bank_name"
+                        label="Bank name"
+                        inputProps={{ maxLength: 100 }}
+                      />
+                      <TextField
+                        name="account_number"
+                        label="Account number"
+                        inputProps={{ maxLength: 34, inputMode: 'numeric' }}
+                        autoComplete="off"
+                      />
+                      <TextField
+                        name="ifsc_code"
+                        label="IFSC code"
+                        inputProps={{ maxLength: 11 }}
+                        autoComplete="off"
+                      />
+                      <TextField
+                        name="password"
+                        label="Password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
+                        helperText="Use at least 8 characters."
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><LockOutlinedIcon /></InputAdornment>
+                          ),
+                        }}
+                      />
+                      <TextField
+                        name="confirm_password"
+                        label="Confirm password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="new-password"
+                        InputProps={{
+                          startAdornment: (
+                            <InputAdornment position="start"><LockOutlinedIcon /></InputAdornment>
+                          ),
+                          endAdornment: (
+                            <InputAdornment position="end">
+                              <IconButton
+                                aria-label="Toggle password visibility"
+                                onClick={() => setShowPassword((visible) => !visible)}
+                                edge="end"
+                                size="small"
+                              >
+                                <VisibilityOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </InputAdornment>
+                          ),
+                        }}
+                      />
+                      {isAdministrator && (
+                        <FormControlLabel
+                          className="register-field-full employee-management-access-control"
+                          control={
+                            <Checkbox
+                              name="can_manage_employee_directory"
+                              value="true"
+                              color="primary"
+                            />
+                          }
+                          label="Allow Employee Mgmt access"
+                        />
+                      )}
+                      {isAdministrator && (
+                        <FormControlLabel
+                          className="register-field-full employee-management-access-control"
+                          control={
+                            <Checkbox
+                              name="can_manage_inventory"
+                              value="true"
+                              color="primary"
+                            />
+                          }
+                          label="Allow Inventory Mgmt access"
+                        />
+                      )}
+                      {isAdministrator && (
+                        <FormControlLabel
+                          className="register-field-full employee-management-access-control"
+                          control={
+                            <Checkbox
+                              name="can_manage_sales"
+                              value="true"
+                              color="primary"
+                            />
+                          }
+                          label="Allow Sales access"
+                        />
+                      )}
+                    </Box>
 
-                  <Box className={`upload-box${imagePreview ? ' has-image' : ''}`}>
-                    <input
-                      id="profile-picture"
-                      name="profile_picture"
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageChange}
-                      hidden
-                    />
-                    <label htmlFor="profile-picture" className="upload-label">
-                      {imagePreview
-                        ? <Avatar src={getMediaUrl(imagePreview)} className="upload-avatar" />
-                        : <span className="upload-icon"><AddAPhotoOutlinedIcon /></span>}
-                      <span className="upload-copy">
-                        <b>{selectedImage ? selectedImage.name : 'Add a profile photo'}</b>
-                        <small>{selectedImage ? 'Choose a different image' : 'PNG or JPG, up to 5 MB'}</small>
-                      </span>
-                      <Button component="span" variant="outlined" size="small">Browse</Button>
-                    </label>
+                    <Box className={`upload-box${imagePreview ? ' has-image' : ''}`}>
+                      <input
+                        id="profile-picture"
+                        name="profile_picture"
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageChange}
+                        hidden
+                      />
+                      <label htmlFor="profile-picture" className="upload-label">
+                        {imagePreview
+                          ? <Avatar src={getMediaUrl(imagePreview)} className="upload-avatar" />
+                          : <span className="upload-icon"><AddAPhotoOutlinedIcon /></span>}
+                        <span className="upload-copy">
+                          <b>{selectedImage ? selectedImage.name : 'Add a profile photo'}</b>
+                          <small>{selectedImage ? 'Choose a different image' : 'PNG or JPG, up to 5 MB'}</small>
+                        </span>
+                        <Button component="span" variant="outlined" size="small">Browse</Button>
+                      </label>
+                    </Box>
+
+                    <Button
+                      type="submit"
+                      variant="contained"
+                      size="large"
+                      fullWidth
+                      disabled={loading}
+                      endIcon={!loading && <ArrowForwardRoundedIcon />}
+                      className="auth-submit"
+                    >
+                      {loading
+                        ? <CircularProgress size={23} color="inherit" />
+                        : 'Create account'}
+                    </Button>
                   </Box>
-
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    size="large"
-                    fullWidth
-                    disabled={loading}
-                    endIcon={!loading && <ArrowForwardRoundedIcon />}
-                    className="auth-submit"
-                  >
-                    {loading
-                      ? <CircularProgress size={23} color="inherit" />
-                      : 'Create account'}
-                  </Button>
-                </Box>
                 </CreateFormContainer>
               )}
 
@@ -3760,1241 +4004,1241 @@ function App() {
                 ['sales', 'partial-payments', 'refunds', 'sales-deleted'].includes(activeWorkspaceSection)
                 || (isAccountsDepartment && activeWorkspaceSection === 'dashboard')
               ) && (
-                <Box className="employee-table-card sales-card" id="sales-management">
-                  <Box className="employee-table-heading">
-                    <Box>
-                      <span className="auth-kicker">
-                        {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
-                          ? 'DASHBOARD · SALES MANAGEMENT'
-                          : 'SALES MANAGEMENT'}
-                      </span>
-                      <Typography component="h2">
-                        {activeWorkspaceSection === 'refunds'
-                          ? 'Refunds'
-                          : activeWorkspaceSection === 'partial-payments'
-                            ? 'Partial payments'
-                            : activeWorkspaceSection === 'sales-deleted'
-                              ? 'Deleted sales entries'
-                              : 'Sales entries'}
-                      </Typography>
-                      <Typography>
-                        {activeWorkspaceSection === 'refunds'
-                          ? 'Refund totals are shown as payment outflows.'
-                          : activeWorkspaceSection === 'partial-payments'
-                            ? 'Review sales entries with an outstanding balance.'
-                            : activeWorkspaceSection === 'sales-deleted'
-                              ? 'Deleted entries are retained here and can be restored.'
-                              : 'Record client plans, payments, and the assigned CRE.'}
-                      </Typography>
-                    </Box>
-                    <Box className="employee-table-actions">
-                      <span className="employee-total">
-                        {displayedSalesEntries.length}
-                        {' '}
-                        {displayedSalesEntries.length === 1 ? 'entry' : 'entries'}
-                      </span>
-                      <TextField
-                        label="Search payor, client, mobile"
-                        size="small"
-                        value={salesSearchQuery}
-                        onChange={(event) => setSalesSearchQuery(event.target.value)}
-                        InputProps={{
-                          startAdornment: (
-                            <InputAdornment position="start">
-                              <SearchOutlinedIcon fontSize="small" />
-                            </InputAdornment>
-                          ),
-                        }}
-                      />
-                      <TextField
-                        label="Month"
-                        select
-                        size="small"
-                        value={salesMonthFilter}
-                        onChange={(event) => setSalesMonthFilter(event.target.value)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      >
-                        <MenuItem value="">All months</MenuItem>
-                        {salesMonthOptions.map((month) => (
-                          <MenuItem key={month} value={month}>
-                            {formatSalesMonth(month)}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                      <TextField
-                        label="Payment status"
-                        select
-                        size="small"
-                        value={salesPaymentStatusFilter}
-                        onChange={(event) => setSalesPaymentStatusFilter(event.target.value)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      >
-                        <MenuItem value="">All statuses</MenuItem>
-                        {(activeWorkspaceSection === 'refunds'
-                          ? [['refund', 'Refund']]
-                          : activeWorkspaceSection === 'partial-payments'
-                            ? [['partial', 'Partial']]
-                            : [
-                              ['paid', 'Paid'],
-                              ['unpaid', 'Unpaid'],
-                              ['partial', 'Partial'],
-                              ['refund', 'Refund'],
-                            ]
-                        ).map(([value, label]) => (
-                          <MenuItem key={value} value={value}>{label}</MenuItem>
-                        ))}
-                      </TextField>
-                      <TextField
-                        label="Plan"
-                        select
-                        size="small"
-                        value={salesPlanFilter}
-                        onChange={(event) => setSalesPlanFilter(event.target.value)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      >
-                        <MenuItem value="">All plans</MenuItem>
-                        {salesPlans.map((plan) => (
-                          <MenuItem key={plan.id} value={String(plan.id)}>
-                            {plan.name}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                      <TextField
-                        label="Office location"
-                        select
-                        size="small"
-                        value={isTeamLeader && teamLeaderOfficeId ? String(teamLeaderOfficeId) : salesOfficeLocationFilter}
-                        onChange={(event) => setSalesOfficeLocationFilter(event.target.value)}
-                        disabled={Boolean(isTeamLeader && teamLeaderOfficeId)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      >
-                        {!isTeamLeader && <MenuItem value="">All locations</MenuItem>}
-                        {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
-                          ? organizationOptions.office_locations.filter((location) => (
+                  <Box className="employee-table-card sales-card" id="sales-management">
+                    <Box className="employee-table-heading">
+                      <Box>
+                        <span className="auth-kicker">
+                          {isAccountsDepartment && activeWorkspaceSection === 'dashboard'
+                            ? 'DASHBOARD · SALES MANAGEMENT'
+                            : 'SALES MANAGEMENT'}
+                        </span>
+                        <Typography component="h2">
+                          {activeWorkspaceSection === 'refunds'
+                            ? 'Refunds'
+                            : activeWorkspaceSection === 'partial-payments'
+                              ? 'Partial payments'
+                              : activeWorkspaceSection === 'sales-deleted'
+                                ? 'Deleted sales entries'
+                                : 'Sales entries'}
+                        </Typography>
+                        <Typography>
+                          {activeWorkspaceSection === 'refunds'
+                            ? 'Refund totals are shown as payment outflows.'
+                            : activeWorkspaceSection === 'partial-payments'
+                              ? 'Review sales entries with an outstanding balance.'
+                              : activeWorkspaceSection === 'sales-deleted'
+                                ? 'Deleted entries are retained here and can be restored.'
+                                : 'Record client plans, payments, and the assigned CRE.'}
+                        </Typography>
+                      </Box>
+                      <Box className="employee-table-actions">
+                        <span className="employee-total">
+                          {displayedSalesEntries.length}
+                          {' '}
+                          {displayedSalesEntries.length === 1 ? 'entry' : 'entries'}
+                        </span>
+                        <TextField
+                          label="Search payor, client, mobile"
+                          size="small"
+                          value={salesSearchQuery}
+                          onChange={(event) => setSalesSearchQuery(event.target.value)}
+                          InputProps={{
+                            startAdornment: (
+                              <InputAdornment position="start">
+                                <SearchOutlinedIcon fontSize="small" />
+                              </InputAdornment>
+                            ),
+                          }}
+                        />
+                        <TextField
+                          label="Month"
+                          select
+                          size="small"
+                          value={salesMonthFilter}
+                          onChange={(event) => setSalesMonthFilter(event.target.value)}
+                          slotProps={{ inputLabel: { shrink: true } }}
+                        >
+                          <MenuItem value="">All months</MenuItem>
+                          {salesMonthOptions.map((month) => (
+                            <MenuItem key={month} value={month}>
+                              {formatSalesMonth(month)}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <TextField
+                          label="Payment status"
+                          select
+                          size="small"
+                          value={salesPaymentStatusFilter}
+                          onChange={(event) => setSalesPaymentStatusFilter(event.target.value)}
+                          slotProps={{ inputLabel: { shrink: true } }}
+                        >
+                          <MenuItem value="">All statuses</MenuItem>
+                          {(activeWorkspaceSection === 'refunds'
+                            ? [['refund', 'Refund']]
+                            : activeWorkspaceSection === 'partial-payments'
+                              ? [['partial', 'Partial']]
+                              : [
+                                ['paid', 'Paid'],
+                                ['unpaid', 'Unpaid'],
+                                ['partial', 'Partial'],
+                                ['refund', 'Refund'],
+                              ]
+                          ).map(([value, label]) => (
+                            <MenuItem key={value} value={value}>{label}</MenuItem>
+                          ))}
+                        </TextField>
+                        <TextField
+                          label="Plan"
+                          select
+                          size="small"
+                          value={salesPlanFilter}
+                          onChange={(event) => setSalesPlanFilter(event.target.value)}
+                          slotProps={{ inputLabel: { shrink: true } }}
+                        >
+                          <MenuItem value="">All plans</MenuItem>
+                          {salesPlans.map((plan) => (
+                            <MenuItem key={plan.id} value={String(plan.id)}>
+                              {plan.name}
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <TextField
+                          label="Office location"
+                          select
+                          size="small"
+                          value={isTeamLeader && teamLeaderOfficeId ? String(teamLeaderOfficeId) : salesOfficeLocationFilter}
+                          onChange={(event) => setSalesOfficeLocationFilter(event.target.value)}
+                          disabled={Boolean(isTeamLeader && teamLeaderOfficeId)}
+                          slotProps={{ inputLabel: { shrink: true } }}
+                        >
+                          {!isTeamLeader && <MenuItem value="">All locations</MenuItem>}
+                          {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+                            ? organizationOptions.office_locations.filter((location) => (
                               (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
                               || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
                             ))
-                          : organizationOptions.office_locations
-                        ).map((location) => (
-                          <MenuItem key={location.id} value={String(location.id)}>
-                            {location.name}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                      <Autocomplete
-                        freeSolo
-                        size="small"
-                        className="sales-filter-payment-method"
-                        sx={{ minWidth: 200, maxWidth: 260 }}
-                        options={salesPaymentMethodFilterOptions}
-                        value={salesPaymentMethodFilter || ''}
-                        inputValue={salesPaymentMethodFilter}
-                        onInputChange={(event, newInputValue, reason) => {
-                          if (reason === 'input') {
-                            setSalesPaymentMethodFilter(newInputValue)
-                          } else if (reason === 'clear') {
-                            setSalesPaymentMethodFilter('')
-                          } else if (reason === 'reset') {
-                            if (newInputValue === MANAGE_PAYMENT_METHODS_OPTION) {
-                              return
-                            }
-                            if (newInputValue === 'All payment methods') {
-                              setSalesPaymentMethodFilter('')
-                            } else {
-                              setSalesPaymentMethodFilter(newInputValue || '')
-                            }
-                          }
-                        }}
-                        onChange={(event, newValue) => {
-                          if (newValue === MANAGE_PAYMENT_METHODS_OPTION) {
-                            setPaymentMethodDialogOpen(true)
-                            return
-                          }
-                          if (!newValue || newValue === 'All payment methods') {
-                            setSalesPaymentMethodFilter('')
-                            return
-                          }
-                          setSalesPaymentMethodFilter(newValue)
-                        }}
-                        filterOptions={(options, params) => {
-                          const input = (params.inputValue || '').toLowerCase().trim()
-                          const filtered = options.filter((option) => {
-                            if (option === MANAGE_PAYMENT_METHODS_OPTION) return false
-                            if (!input) return true
-                            return option.toLowerCase().includes(input)
-                          })
-                          filtered.push(MANAGE_PAYMENT_METHODS_OPTION)
-                          return filtered
-                        }}
-                        renderOption={(props, option) => {
-                          const { key, ...optionProps } = props
-                          if (option === MANAGE_PAYMENT_METHODS_OPTION) {
-                            return (
-                              <li
-                                key={key || 'manage-pm-opt'}
-                                {...optionProps}
-                                style={{
-                                  borderTop: '1px solid #e2e8f0',
-                                  color: '#4b4be6',
-                                  fontWeight: 600,
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '8px',
-                                  padding: '10px 14px',
-                                  cursor: 'pointer',
-                                  backgroundColor: '#fafaff',
-                                }}
-                              >
-                                <EditOutlinedIcon sx={{ fontSize: '1rem', color: '#4b4be6' }} />
-                                + Manage / Edit payment methods…
-                              </li>
-                            )
-                          }
-                          return (
-                            <li key={key || option} {...optionProps}>
-                              {option}
-                            </li>
-                          )
-                        }}
-                        renderInput={(params) => (
-                          <TextField
-                            {...params}
-                            label="Payment method"
-                            placeholder="Filter or select method"
-                            slotProps={{ inputLabel: { shrink: true } }}
-                          />
-                        )}
-                      />
-                      <Button
-                        variant="outlined"
-                        startIcon={<ViewColumnOutlinedIcon />}
-                        onClick={(event) => setColumnSettingsAnchorEl(event.currentTarget)}
-                      >
-                        Columns
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        startIcon={<PriceChangeOutlinedIcon />}
-                        onClick={openManageSalesPlans}
-                      >
-                        Payment plans
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        startIcon={<PictureAsPdfOutlinedIcon />}
-                        onClick={downloadSalesPdf}
-                        disabled={!displayedSalesEntries.length}
-                      >
-                        Download PDF
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        startIcon={<SendOutlinedIcon />}
-                        onClick={handleSendDailySalesSummary}
-                        title="Send sales summary of Kozhikode & Vatakara offices to Telegram group"
-                      >
-                        Telegram summary
-                      </Button>
-                      {activeWorkspaceSection !== 'sales-deleted' && (
-                        <Button
-                          variant="contained"
-                          startIcon={<AddCircleOutlineRoundedIcon />}
-                          onClick={() => {
-                            refreshSalesAssignees()
-                            setSalesEntryBeingEdited(null)
-                            setSalesSaleDate(formatSalesDate(TODAY))
-                            setSalesSelectedPlanId('')
-                            setSalesPaymentStatus('paid')
-                            setSalesPaymentMethod('upi')
-                            setSalesAddress('')
-                            setSalesAmountReceived('')
-                            setSalesRefundAmount('')
-                            setSalesCreateOpen(true)
-                          }}
-                        >
-                          Add sales entry
-                        </Button>
-                      )}
-                      <Menu
-                        anchorEl={columnSettingsAnchorEl}
-                        open={Boolean(columnSettingsAnchorEl)}
-                        onClose={() => setColumnSettingsAnchorEl(null)}
-                        slotProps={{
-                          paper: {
-                            sx: {
-                              width: 260,
-                              maxHeight: 460,
-                              p: 1,
-                            },
-                          },
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            px: 1.5,
-                            py: 0.75,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            borderBottom: '1px solid',
-                            borderColor: 'divider',
-                          }}
-                        >
-                          <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                            Configure columns
-                          </Typography>
-                          <Box sx={{ display: 'flex', gap: 0.5 }}>
-                            <Button
-                              size="small"
-                              variant="text"
-                              sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
-                              onClick={() => {
-                                const allVisible = Object.keys(DEFAULT_SALES_VISIBLE_COLUMNS).reduce((acc, k) => {
-                                  acc[k] = true
-                                  return acc
-                                }, {})
-                                setSalesVisibleColumns(allVisible)
-                                try {
-                                  localStorage.setItem('sales_visible_columns_v1', JSON.stringify(allVisible))
-                                } catch {}
-                              }}
-                            >
-                              All
-                            </Button>
-                            <Button
-                              size="small"
-                              variant="text"
-                              sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
-                              onClick={() => {
-                                setSalesVisibleColumns(DEFAULT_SALES_VISIBLE_COLUMNS)
-                                try {
-                                  localStorage.setItem('sales_visible_columns_v1', JSON.stringify(DEFAULT_SALES_VISIBLE_COLUMNS))
-                                } catch {}
-                              }}
-                            >
-                              Reset
-                            </Button>
-                          </Box>
-                        </Box>
-                        <Box sx={{ py: 0.5 }}>
-                          {SALES_COLUMNS_CONFIG.map((col) => (
-                            <MenuItem
-                              key={col.key}
-                              dense
-                              onClick={() => {
-                                setSalesVisibleColumns((prev) => {
-                                  const updated = { ...prev, [col.key]: !prev[col.key] }
-                                  try {
-                                    localStorage.setItem('sales_visible_columns_v1', JSON.stringify(updated))
-                                  } catch {}
-                                  return updated
-                                })
-                              }}
-                              sx={{ borderRadius: 1 }}
-                            >
-                              <Checkbox
-                                size="small"
-                                checked={Boolean(salesVisibleColumns[col.key])}
-                                sx={{ p: 0.5, mr: 1 }}
-                              />
-                              <Typography variant="body2">{col.label}</Typography>
+                            : organizationOptions.office_locations
+                          ).map((location) => (
+                            <MenuItem key={location.id} value={String(location.id)}>
+                              {location.name}
                             </MenuItem>
                           ))}
-                        </Box>
-                      </Menu>
-                    </Box>
-                  </Box>
-                  {activeWorkspaceSection !== 'sales-deleted' && (
-                  <Box className="sales-payment-summary-grid">
-                    {salesPeriodCards.map((card) => (
-                      <Box className="sales-payment-summary-card" key={card.label}>
-                        <Typography component="span">{card.label}</Typography>
-                        <Typography component="strong">{formatSalary(card.amount)}</Typography>
-                        <Box className="sales-payment-location-breakdown">
-                          {card.locationAmounts.map((location) => (
-                            <Box key={location.label}>
-                              <Typography component="span">{location.label}</Typography>
-                              <Typography component="strong">
-                                {formatSalary(location.amount)}
-                              </Typography>
-                            </Box>
-                          ))}
-                        </Box>
-                      </Box>
-                    ))}
-                  </Box>
-                  )}
-                  <Box className="employee-table-scroll">
-                    <Table size="small" className="employee-table">
-                      <TableHead>
-                        <TableRow>
-                          {salesVisibleColumns.sl_no && <TableCell>Sl. no.</TableCell>}
-                          {salesVisibleColumns.date && <TableCell>Date</TableCell>}
-                          {salesVisibleColumns.receipt_number && <TableCell>Receipt no.</TableCell>}
-                          {salesVisibleColumns.payor_name && <TableCell>Payor name</TableCell>}
-                          {salesVisibleColumns.client_name && <TableCell>Client name</TableCell>}
-                          {salesVisibleColumns.mobile_number && <TableCell>Mobile number</TableCell>}
-                          {salesVisibleColumns.address && <TableCell>Address</TableCell>}
-                          {salesVisibleColumns.office_location && <TableCell>Office location</TableCell>}
-                          {salesVisibleColumns.plan && <TableCell>Plan</TableCell>}
-                          {salesVisibleColumns.payment_method && <TableCell>Payment method</TableCell>}
-                          {salesVisibleColumns.plan_expiry && <TableCell>Plan expiry</TableCell>}
-                          {salesVisibleColumns.amount && <TableCell>Amount</TableCell>}
-                          {salesVisibleColumns.received && <TableCell>Received</TableCell>}
-                          {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
-                          {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
-                          {salesVisibleColumns.assigned_to && <TableCell>Assigned to</TableCell>}
-                          {salesVisibleColumns.created_by && <TableCell>Created by</TableCell>}
-                          {salesVisibleColumns.created_at && <TableCell>Created date & time</TableCell>}
-                          {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
-                          {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {displayedSalesEntries.map((entry) => (
-                          <TableRow key={entry.id} hover>
-                            {salesVisibleColumns.sl_no && <TableCell>{entry.sl_no}</TableCell>}
-                            {salesVisibleColumns.date && <TableCell>{formatSalesDate(entry.date)}</TableCell>}
-                            {salesVisibleColumns.receipt_number && <TableCell>{entry.receipt_number}</TableCell>}
-                            {salesVisibleColumns.payor_name && <TableCell>{entry.payor_name}</TableCell>}
-                            {salesVisibleColumns.client_name && <TableCell>{entry.client_name}</TableCell>}
-                            {salesVisibleColumns.mobile_number && <TableCell>{entry.mobile_number}</TableCell>}
-                            {salesVisibleColumns.address && (
-                              <TableCell
-                                sx={{
-                                  maxWidth: 180,
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                                title={entry.address || ''}
-                              >
-                                {entry.address || '—'}
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.office_location && (
-                              <TableCell>{entry.office_location || '—'}</TableCell>
-                            )}
-                            {salesVisibleColumns.plan && <TableCell>{entry.plan_name}</TableCell>}
-                            {salesVisibleColumns.payment_method && (
-                              <TableCell>
-                                <span className={`sales-payment-method-badge sales-pm-${entry.payment_method || 'upi'}`}>
-                                  {entry.payment_method_display || (PAYMENT_METHODS.find((pm) => pm.value === entry.payment_method)?.label || entry.payment_method || 'UPI')}
-                                </span>
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.plan_expiry && (
-                              <TableCell>{formatSalesDate(entry.plan_expiry_date)}</TableCell>
-                            )}
-                            {salesVisibleColumns.amount && (
-                              <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
-                            )}
-                            {salesVisibleColumns.received && (
-                              <TableCell>{formatSalary(Number(entry.amount_received || 0))}</TableCell>
-                            )}
-                            {salesVisibleColumns.refunded && (
-                              <TableCell>{formatSalary(Number(entry.refund_amount || 0))}</TableCell>
-                            )}
-                            {salesVisibleColumns.cre && (
-                              <TableCell>
-                                {entry.cre_name} · {entry.cre_employee_id}
-                                {entry.cre_username && (
-                                  <Typography
-                                    component="span"
-                                    sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
-                                  >
-                                    @{entry.cre_username}
-                                  </Typography>
-                                )}
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.assigned_to && (
-                              <TableCell>
-                                {entry.assigned_to_name ? (
-                                  <>
-                                    {entry.assigned_to_name} · {entry.assigned_to_employee_id}
-                                    {entry.assigned_to_username && (
-                                      <Typography
-                                        component="span"
-                                        sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
-                                      >
-                                        @{entry.assigned_to_username}
-                                      </Typography>
-                                    )}
-                                  </>
-                                ) : '—'}
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.created_by && (
-                              <TableCell>
-                                {entry.created_by_name || entry.created_by_username || '—'}
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.created_at && (
-                              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
-                                {formatSalesDateTime(entry.created_at)}
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.payment_status && (
-                              <TableCell>
-                                <span className={`sales-payment-status sales-payment-status-${entry.payment_status}`}>
-                                  {entry.payment_status.charAt(0).toUpperCase()
-                                    + entry.payment_status.slice(1)}
-                                </span>
-                              </TableCell>
-                            )}
-                            {salesVisibleColumns.actions && (
-                              <TableCell>
-                                {activeWorkspaceSection === 'sales-deleted' ? (
-                                  <IconButton
-                                    aria-label={`Restore sales entry ${entry.sl_no}`}
-                                    onClick={() => handleRestoreSalesEntry(entry)}
-                                    size="small"
-                                    color="primary"
-                                    disabled={loading}
-                                  >
-                                    <RestoreOutlinedIcon fontSize="small" />
-                                  </IconButton>
-                                ) : (
-                                  <>
-                                    <IconButton
-                                      aria-label={`Edit sales entry ${entry.sl_no}`}
-                                      onClick={() => openEditSalesEntry(entry)}
-                                      size="small"
-                                    >
-                                      <EditOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                    <IconButton
-                                      aria-label={`Delete sales entry ${entry.sl_no}`}
-                                      onClick={() => setSalesEntryBeingDeleted(entry)}
-                                      size="small"
-                                      color="error"
-                                    >
-                                      <DeleteOutlineRoundedIcon fontSize="small" />
-                                    </IconButton>
-                                  </>
-                                )}
-                              </TableCell>
-                            )}
-                          </TableRow>
-                        ))}
-                        {!salesLoading && !displayedSalesEntries.length && (
-                          <TableRow>
-                            <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
-                              {activeWorkspaceSection === 'refunds'
-                                ? 'No refunds have been recorded.'
-                                : activeWorkspaceSection === 'partial-payments'
-                                  ? 'No partial payments have been recorded.'
-                                  : activeWorkspaceSection === 'sales-deleted'
-                                    ? 'No sales entries have been deleted.'
-                                    : 'No sales entries have been added yet.'}
-                            </TableCell>
-                          </TableRow>
+                        </TextField>
+                        <Autocomplete
+                          freeSolo
+                          size="small"
+                          className="sales-filter-payment-method"
+                          sx={{ minWidth: 200, maxWidth: 260 }}
+                          options={salesPaymentMethodFilterOptions}
+                          value={salesPaymentMethodFilter || ''}
+                          inputValue={salesPaymentMethodFilter}
+                          onInputChange={(event, newInputValue, reason) => {
+                            if (reason === 'input') {
+                              setSalesPaymentMethodFilter(newInputValue)
+                            } else if (reason === 'clear') {
+                              setSalesPaymentMethodFilter('')
+                            } else if (reason === 'reset') {
+                              if (newInputValue === MANAGE_PAYMENT_METHODS_OPTION) {
+                                return
+                              }
+                              if (newInputValue === 'All payment methods') {
+                                setSalesPaymentMethodFilter('')
+                              } else {
+                                setSalesPaymentMethodFilter(newInputValue || '')
+                              }
+                            }
+                          }}
+                          onChange={(event, newValue) => {
+                            if (newValue === MANAGE_PAYMENT_METHODS_OPTION) {
+                              setPaymentMethodDialogOpen(true)
+                              return
+                            }
+                            if (!newValue || newValue === 'All payment methods') {
+                              setSalesPaymentMethodFilter('')
+                              return
+                            }
+                            setSalesPaymentMethodFilter(newValue)
+                          }}
+                          filterOptions={(options, params) => {
+                            const input = (params.inputValue || '').toLowerCase().trim()
+                            const filtered = options.filter((option) => {
+                              if (option === MANAGE_PAYMENT_METHODS_OPTION) return false
+                              if (!input) return true
+                              return option.toLowerCase().includes(input)
+                            })
+                            filtered.push(MANAGE_PAYMENT_METHODS_OPTION)
+                            return filtered
+                          }}
+                          renderOption={(props, option) => {
+                            const { key, ...optionProps } = props
+                            if (option === MANAGE_PAYMENT_METHODS_OPTION) {
+                              return (
+                                <li
+                                  key={key || 'manage-pm-opt'}
+                                  {...optionProps}
+                                  style={{
+                                    borderTop: '1px solid #e2e8f0',
+                                    color: '#4b4be6',
+                                    fontWeight: 600,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    padding: '10px 14px',
+                                    cursor: 'pointer',
+                                    backgroundColor: '#fafaff',
+                                  }}
+                                >
+                                  <EditOutlinedIcon sx={{ fontSize: '1rem', color: '#4b4be6' }} />
+                                  + Manage / Edit payment methods…
+                                </li>
+                              )
+                            }
+                            return (
+                              <li key={key || option} {...optionProps}>
+                                {option}
+                              </li>
+                            )
+                          }}
+                          renderInput={(params) => (
+                            <TextField
+                              {...params}
+                              label="Payment method"
+                              placeholder="Filter or select method"
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            />
+                          )}
+                        />
+                        <Button
+                          variant="outlined"
+                          startIcon={<ViewColumnOutlinedIcon />}
+                          onClick={(event) => setColumnSettingsAnchorEl(event.currentTarget)}
+                        >
+                          Columns
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          startIcon={<PriceChangeOutlinedIcon />}
+                          onClick={openManageSalesPlans}
+                        >
+                          Payment plans
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          startIcon={<PictureAsPdfOutlinedIcon />}
+                          onClick={downloadSalesPdf}
+                          disabled={!displayedSalesEntries.length}
+                        >
+                          Download PDF
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          startIcon={<SendOutlinedIcon />}
+                          onClick={handleSendDailySalesSummary}
+                          title="Send sales summary of Kozhikode & Vatakara offices to Telegram group"
+                        >
+                          Telegram summary
+                        </Button>
+                        {activeWorkspaceSection !== 'sales-deleted' && (
+                          <Button
+                            variant="contained"
+                            startIcon={<AddCircleOutlineRoundedIcon />}
+                            onClick={() => {
+                              refreshSalesAssignees()
+                              setSalesEntryBeingEdited(null)
+                              setSalesSaleDate(formatSalesDate(TODAY))
+                              setSalesSelectedPlanId('')
+                              setSalesPaymentStatus('paid')
+                              setSalesPaymentMethod('upi')
+                              setSalesAddress('')
+                              setSalesAmountReceived('')
+                              setSalesRefundAmount('')
+                              setSalesCreateOpen(true)
+                            }}
+                          >
+                            Add sales entry
+                          </Button>
                         )}
-                        {salesLoading && !displayedSalesEntries.length && (
-                          <TableRow>
-                            <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
-                              Loading sales entries…
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </Box>
-                  <Dialog
-                    open={salesCreateOpen}
-                    onClose={() => {
-                      setSalesCreateOpen(false)
-                      setSalesEntryBeingEdited(null)
-                      setSalesPaymentMethod('upi')
-                      setSalesAddress('')
-                    }}
-                    fullWidth
-                    maxWidth="md"
-                    aria-labelledby="sales-create-title"
-                  >
-                    <Box
-                      component="form"
-                      onSubmit={handleCreateSalesEntry}
-                      key={salesEntryBeingEdited?.id || 'new-sales-entry'}
-                    >
-                      <DialogTitle id="sales-create-title">
-                        {salesEntryBeingEdited ? 'Edit sales entry' : 'Create sales entry'}
-                      </DialogTitle>
-                      <DialogContent dividers className="inventory-form-content">
-                        {salesEntryBeingEdited && (
+                        <Menu
+                          anchorEl={columnSettingsAnchorEl}
+                          open={Boolean(columnSettingsAnchorEl)}
+                          onClose={() => setColumnSettingsAnchorEl(null)}
+                          slotProps={{
+                            paper: {
+                              sx: {
+                                width: 260,
+                                maxHeight: 460,
+                                p: 1,
+                              },
+                            },
+                          }}
+                        >
                           <Box
                             sx={{
-                              p: 1.5,
-                              mb: 2,
-                              bgcolor: 'rgba(59, 130, 246, 0.08)',
-                              borderRadius: 1.5,
-                              border: '1px solid rgba(59, 130, 246, 0.25)',
+                              px: 1.5,
+                              py: 0.75,
                               display: 'flex',
-                              flexWrap: 'wrap',
                               alignItems: 'center',
-                              gap: 2.5,
+                              justifyContent: 'space-between',
+                              borderBottom: '1px solid',
+                              borderColor: 'divider',
                             }}
                           >
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                                Created by:
-                              </Typography>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
-                                {salesEntryBeingEdited.created_by_name || salesEntryBeingEdited.created_by_username || '—'}
-                              </Typography>
-                            </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
-                                Created date & time:
-                              </Typography>
-                              <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
-                                {formatSalesDateTime(salesEntryBeingEdited.created_at)}
-                              </Typography>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                              Configure columns
+                            </Typography>
+                            <Box sx={{ display: 'flex', gap: 0.5 }}>
+                              <Button
+                                size="small"
+                                variant="text"
+                                sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
+                                onClick={() => {
+                                  const allVisible = Object.keys(DEFAULT_SALES_VISIBLE_COLUMNS).reduce((acc, k) => {
+                                    acc[k] = true
+                                    return acc
+                                  }, {})
+                                  setSalesVisibleColumns(allVisible)
+                                  try {
+                                    localStorage.setItem('sales_visible_columns_v1', JSON.stringify(allVisible))
+                                  } catch { }
+                                }}
+                              >
+                                All
+                              </Button>
+                              <Button
+                                size="small"
+                                variant="text"
+                                sx={{ minWidth: 'auto', p: '2px 6px', fontSize: '0.75rem' }}
+                                onClick={() => {
+                                  setSalesVisibleColumns(DEFAULT_SALES_VISIBLE_COLUMNS)
+                                  try {
+                                    localStorage.setItem('sales_visible_columns_v1', JSON.stringify(DEFAULT_SALES_VISIBLE_COLUMNS))
+                                  } catch { }
+                                }}
+                              >
+                                Reset
+                              </Button>
                             </Box>
                           </Box>
-                        )}
-                        <Box className="sales-compact-form-grid">
-                          <TextField
-                            size="small"
-                            name="date"
-                            label="Date (DD-MM-YYYY)"
-                            placeholder="DD-MM-YYYY"
-                            required
-                            value={salesSaleDate}
-                            onChange={(event) => setSalesSaleDate(event.target.value)}
-                            inputProps={{
-                              maxLength: 10,
-                              pattern: '\\d{2}-\\d{2}-\\d{4}',
-                              title: 'Enter the date as DD-MM-YYYY',
-                            }}
-                          />
-                          <TextField
-                            size="small"
-                            name="receipt_number"
-                            label="Receipt no."
-                            required
-                            defaultValue={salesEntryBeingEdited?.receipt_number || ''}
-                            inputProps={{ maxLength: 50 }}
-                          />
-                          <TextField
-                            size="small"
-                            name="office_location_id"
-                            label="Office location"
-                            select
-                            required
-                            defaultValue={salesEntryBeingEdited?.office_location_id ?? (isTeamLeader ? teamLeaderOfficeId : '')}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                            disabled={isTeamLeader}
-                          >
-                            {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
-                              ? organizationOptions.office_locations.filter((location) => (
+                          <Box sx={{ py: 0.5 }}>
+                            {SALES_COLUMNS_CONFIG.map((col) => (
+                              <MenuItem
+                                key={col.key}
+                                dense
+                                onClick={() => {
+                                  setSalesVisibleColumns((prev) => {
+                                    const updated = { ...prev, [col.key]: !prev[col.key] }
+                                    try {
+                                      localStorage.setItem('sales_visible_columns_v1', JSON.stringify(updated))
+                                    } catch { }
+                                    return updated
+                                  })
+                                }}
+                                sx={{ borderRadius: 1 }}
+                              >
+                                <Checkbox
+                                  size="small"
+                                  checked={Boolean(salesVisibleColumns[col.key])}
+                                  sx={{ p: 0.5, mr: 1 }}
+                                />
+                                <Typography variant="body2">{col.label}</Typography>
+                              </MenuItem>
+                            ))}
+                          </Box>
+                        </Menu>
+                      </Box>
+                    </Box>
+                    {activeWorkspaceSection !== 'sales-deleted' && (
+                      <Box className="sales-payment-summary-grid">
+                        {salesPeriodCards.map((card) => (
+                          <Box className="sales-payment-summary-card" key={card.label}>
+                            <Typography component="span">{card.label}</Typography>
+                            <Typography component="strong">{formatSalary(card.amount)}</Typography>
+                            <Box className="sales-payment-location-breakdown">
+                              {card.locationAmounts.map((location) => (
+                                <Box key={location.label}>
+                                  <Typography component="span">{location.label}</Typography>
+                                  <Typography component="strong">
+                                    {formatSalary(location.amount)}
+                                  </Typography>
+                                </Box>
+                              ))}
+                            </Box>
+                          </Box>
+                        ))}
+                      </Box>
+                    )}
+                    <Box className="employee-table-scroll">
+                      <Table size="small" className="employee-table">
+                        <TableHead>
+                          <TableRow>
+                            {salesVisibleColumns.sl_no && <TableCell>Sl. no.</TableCell>}
+                            {salesVisibleColumns.date && <TableCell>Date</TableCell>}
+                            {salesVisibleColumns.receipt_number && <TableCell>Receipt no.</TableCell>}
+                            {salesVisibleColumns.payor_name && <TableCell>Payor name</TableCell>}
+                            {salesVisibleColumns.client_name && <TableCell>Client name</TableCell>}
+                            {salesVisibleColumns.mobile_number && <TableCell>Mobile number</TableCell>}
+                            {salesVisibleColumns.address && <TableCell>Address</TableCell>}
+                            {salesVisibleColumns.office_location && <TableCell>Office location</TableCell>}
+                            {salesVisibleColumns.plan && <TableCell>Plan</TableCell>}
+                            {salesVisibleColumns.payment_method && <TableCell>Payment method</TableCell>}
+                            {salesVisibleColumns.plan_expiry && <TableCell>Plan expiry</TableCell>}
+                            {salesVisibleColumns.amount && <TableCell>Amount</TableCell>}
+                            {salesVisibleColumns.received && <TableCell>Received</TableCell>}
+                            {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
+                            {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
+                            {salesVisibleColumns.assigned_to && <TableCell>Assigned to</TableCell>}
+                            {salesVisibleColumns.created_by && <TableCell>Created by</TableCell>}
+                            {salesVisibleColumns.created_at && <TableCell>Created date & time</TableCell>}
+                            {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
+                            {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {displayedSalesEntries.map((entry) => (
+                            <TableRow key={entry.id} hover>
+                              {salesVisibleColumns.sl_no && <TableCell>{entry.sl_no}</TableCell>}
+                              {salesVisibleColumns.date && <TableCell>{formatSalesDate(entry.date)}</TableCell>}
+                              {salesVisibleColumns.receipt_number && <TableCell>{entry.receipt_number}</TableCell>}
+                              {salesVisibleColumns.payor_name && <TableCell>{entry.payor_name}</TableCell>}
+                              {salesVisibleColumns.client_name && <TableCell>{entry.client_name}</TableCell>}
+                              {salesVisibleColumns.mobile_number && <TableCell>{entry.mobile_number}</TableCell>}
+                              {salesVisibleColumns.address && (
+                                <TableCell
+                                  sx={{
+                                    maxWidth: 180,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                  title={entry.address || ''}
+                                >
+                                  {entry.address || '—'}
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.office_location && (
+                                <TableCell>{entry.office_location || '—'}</TableCell>
+                              )}
+                              {salesVisibleColumns.plan && <TableCell>{entry.plan_name}</TableCell>}
+                              {salesVisibleColumns.payment_method && (
+                                <TableCell>
+                                  <span className={`sales-payment-method-badge sales-pm-${entry.payment_method || 'upi'}`}>
+                                    {entry.payment_method_display || (PAYMENT_METHODS.find((pm) => pm.value === entry.payment_method)?.label || entry.payment_method || 'UPI')}
+                                  </span>
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.plan_expiry && (
+                                <TableCell>{formatSalesDate(entry.plan_expiry_date)}</TableCell>
+                              )}
+                              {salesVisibleColumns.amount && (
+                                <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
+                              )}
+                              {salesVisibleColumns.received && (
+                                <TableCell>{formatSalary(Number(entry.amount_received || 0))}</TableCell>
+                              )}
+                              {salesVisibleColumns.refunded && (
+                                <TableCell>{formatSalary(Number(entry.refund_amount || 0))}</TableCell>
+                              )}
+                              {salesVisibleColumns.cre && (
+                                <TableCell>
+                                  {entry.cre_name} · {entry.cre_employee_id}
+                                  {entry.cre_username && (
+                                    <Typography
+                                      component="span"
+                                      sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
+                                    >
+                                      @{entry.cre_username}
+                                    </Typography>
+                                  )}
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.assigned_to && (
+                                <TableCell>
+                                  {entry.assigned_to_name ? (
+                                    <>
+                                      {entry.assigned_to_name} · {entry.assigned_to_employee_id}
+                                      {entry.assigned_to_username && (
+                                        <Typography
+                                          component="span"
+                                          sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
+                                        >
+                                          @{entry.assigned_to_username}
+                                        </Typography>
+                                      )}
+                                    </>
+                                  ) : '—'}
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.created_by && (
+                                <TableCell>
+                                  {entry.created_by_name || entry.created_by_username || '—'}
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.created_at && (
+                                <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                                  {formatSalesDateTime(entry.created_at)}
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.payment_status && (
+                                <TableCell>
+                                  <span className={`sales-payment-status sales-payment-status-${entry.payment_status}`}>
+                                    {entry.payment_status.charAt(0).toUpperCase()
+                                      + entry.payment_status.slice(1)}
+                                  </span>
+                                </TableCell>
+                              )}
+                              {salesVisibleColumns.actions && (
+                                <TableCell>
+                                  {activeWorkspaceSection === 'sales-deleted' ? (
+                                    <IconButton
+                                      aria-label={`Restore sales entry ${entry.sl_no}`}
+                                      onClick={() => handleRestoreSalesEntry(entry)}
+                                      size="small"
+                                      color="primary"
+                                      disabled={loading}
+                                    >
+                                      <RestoreOutlinedIcon fontSize="small" />
+                                    </IconButton>
+                                  ) : (
+                                    <>
+                                      <IconButton
+                                        aria-label={`Edit sales entry ${entry.sl_no}`}
+                                        onClick={() => openEditSalesEntry(entry)}
+                                        size="small"
+                                      >
+                                        <EditOutlinedIcon fontSize="small" />
+                                      </IconButton>
+                                      <IconButton
+                                        aria-label={`Delete sales entry ${entry.sl_no}`}
+                                        onClick={() => setSalesEntryBeingDeleted(entry)}
+                                        size="small"
+                                        color="error"
+                                      >
+                                        <DeleteOutlineRoundedIcon fontSize="small" />
+                                      </IconButton>
+                                    </>
+                                  )}
+                                </TableCell>
+                              )}
+                            </TableRow>
+                          ))}
+                          {!salesLoading && !displayedSalesEntries.length && (
+                            <TableRow>
+                              <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
+                                {activeWorkspaceSection === 'refunds'
+                                  ? 'No refunds have been recorded.'
+                                  : activeWorkspaceSection === 'partial-payments'
+                                    ? 'No partial payments have been recorded.'
+                                    : activeWorkspaceSection === 'sales-deleted'
+                                      ? 'No sales entries have been deleted.'
+                                      : 'No sales entries have been added yet.'}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                          {salesLoading && !displayedSalesEntries.length && (
+                            <TableRow>
+                              <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
+                                Loading sales entries…
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </Box>
+                    <Dialog
+                      open={salesCreateOpen}
+                      onClose={() => {
+                        setSalesCreateOpen(false)
+                        setSalesEntryBeingEdited(null)
+                        setSalesPaymentMethod('upi')
+                        setSalesAddress('')
+                      }}
+                      fullWidth
+                      maxWidth="md"
+                      aria-labelledby="sales-create-title"
+                    >
+                      <Box
+                        component="form"
+                        onSubmit={handleCreateSalesEntry}
+                        key={salesEntryBeingEdited?.id || 'new-sales-entry'}
+                      >
+                        <DialogTitle id="sales-create-title">
+                          {salesEntryBeingEdited ? 'Edit sales entry' : 'Create sales entry'}
+                        </DialogTitle>
+                        <DialogContent dividers className="inventory-form-content">
+                          {salesEntryBeingEdited && (
+                            <Box
+                              sx={{
+                                p: 1.5,
+                                mb: 2,
+                                bgcolor: 'rgba(59, 130, 246, 0.08)',
+                                borderRadius: 1.5,
+                                border: '1px solid rgba(59, 130, 246, 0.25)',
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: 2.5,
+                              }}
+                            >
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                  Created by:
+                                </Typography>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                  {salesEntryBeingEdited.created_by_name || salesEntryBeingEdited.created_by_username || '—'}
+                                </Typography>
+                              </Box>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.secondary' }}>
+                                  Created date & time:
+                                </Typography>
+                                <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                                  {formatSalesDateTime(salesEntryBeingEdited.created_at)}
+                                </Typography>
+                              </Box>
+                            </Box>
+                          )}
+                          <Box className="sales-compact-form-grid">
+                            <TextField
+                              size="small"
+                              name="date"
+                              label="Date (DD-MM-YYYY)"
+                              placeholder="DD-MM-YYYY"
+                              required
+                              value={salesSaleDate}
+                              onChange={(event) => setSalesSaleDate(event.target.value)}
+                              inputProps={{
+                                maxLength: 10,
+                                pattern: '\\d{2}-\\d{2}-\\d{4}',
+                                title: 'Enter the date as DD-MM-YYYY',
+                              }}
+                            />
+                            <TextField
+                              size="small"
+                              name="receipt_number"
+                              label="Receipt no."
+                              required
+                              defaultValue={salesEntryBeingEdited?.receipt_number || ''}
+                              inputProps={{ maxLength: 50 }}
+                            />
+                            <TextField
+                              size="small"
+                              name="office_location_id"
+                              label="Office location"
+                              select
+                              required
+                              defaultValue={salesEntryBeingEdited?.office_location_id ?? (isTeamLeader ? teamLeaderOfficeId : '')}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                              disabled={isTeamLeader}
+                            >
+                              {(isTeamLeader && (teamLeaderOfficeId || teamLeaderOfficeName)
+                                ? organizationOptions.office_locations.filter((location) => (
                                   (teamLeaderOfficeId && String(location.id) === String(teamLeaderOfficeId))
                                   || (teamLeaderOfficeName && location.name.trim().toLowerCase() === teamLeaderOfficeName.trim().toLowerCase())
                                 ))
-                              : organizationOptions.office_locations
-                            ).map((location) => (
-                              <MenuItem key={location.id} value={location.id}>
-                                {location.name}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          <TextField
-                            size="small"
-                            name="payor_name"
-                            label="Payor name"
-                            required
-                            defaultValue={salesEntryBeingEdited?.payor_name || ''}
-                          />
-                          <TextField
-                            size="small"
-                            name="client_name"
-                            label="Client name"
-                            required
-                            defaultValue={salesEntryBeingEdited?.client_name || ''}
-                          />
-                          <TextField
-                            size="small"
-                            name="mobile_number"
-                            label="Mobile number"
-                            type="tel"
-                            required
-                            defaultValue={salesEntryBeingEdited?.mobile_number || ''}
-                            inputProps={{ maxLength: 20, pattern: '[+0-9() -]+' }}
-                          />
-                          <TextField
-                            size="small"
-                            name="address"
-                            label="Client address"
-                            multiline
-                            rows={1.5}
-                            value={salesAddress}
-                            onChange={(event) => setSalesAddress(event.target.value)}
-                            placeholder="Enter client's address"
-                            sx={{ gridColumn: '1 / -1' }}
-                          />
-                          <Box className="inventory-item-type-field">
+                                : organizationOptions.office_locations
+                              ).map((location) => (
+                                <MenuItem key={location.id} value={location.id}>
+                                  {location.name}
+                                </MenuItem>
+                              ))}
+                            </TextField>
                             <TextField
                               size="small"
-                              name="plan_id"
-                              label="Plan chosen"
-                              select
+                              name="payor_name"
+                              label="Payor name"
                               required
-                              fullWidth
-                              value={salesSelectedPlanId}
-                              onChange={(event) => {
-                                if (event.target.value === '__manage_plans__') {
-                                  openManageSalesPlans()
-                                  return
-                                }
-                                setSalesSelectedPlanId(String(event.target.value))
-                              }}
-                              slotProps={{ inputLabel: { shrink: true } }}
-                            >
+                              defaultValue={salesEntryBeingEdited?.payor_name || ''}
+                            />
+                            <TextField
+                              size="small"
+                              name="client_name"
+                              label="Client name"
+                              required
+                              defaultValue={salesEntryBeingEdited?.client_name || ''}
+                            />
+                            <TextField
+                              size="small"
+                              name="mobile_number"
+                              label="Mobile number"
+                              type="tel"
+                              required
+                              defaultValue={salesEntryBeingEdited?.mobile_number || ''}
+                              inputProps={{ maxLength: 20, pattern: '[+0-9() -]+' }}
+                            />
+                            <TextField
+                              size="small"
+                              name="address"
+                              label="Client address"
+                              multiline
+                              rows={1.5}
+                              value={salesAddress}
+                              onChange={(event) => setSalesAddress(event.target.value)}
+                              placeholder="Enter client's address"
+                              sx={{ gridColumn: '1 / -1' }}
+                            />
+                            <Box className="inventory-item-type-field">
+                              <TextField
+                                size="small"
+                                name="plan_id"
+                                label="Plan chosen"
+                                select
+                                required
+                                fullWidth
+                                value={salesSelectedPlanId}
+                                onChange={(event) => {
+                                  if (event.target.value === '__manage_plans__') {
+                                    openManageSalesPlans()
+                                    return
+                                  }
+                                  setSalesSelectedPlanId(String(event.target.value))
+                                }}
+                                slotProps={{ inputLabel: { shrink: true } }}
+                              >
+                                {!salesPlans.some((plan) => (
+                                  plan.amount !== null && plan.duration_months !== null
+                                )) && (
+                                    <MenuItem value="" disabled>No plans configured</MenuItem>
+                                  )}
+                                {salesPlans
+                                  .filter((plan) => (
+                                    plan.amount !== null && plan.duration_months !== null
+                                  ))
+                                  .map((plan) => (
+                                    <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>
+                                  ))}
+                                {isAdministrator && (
+                                  <MenuItem value="__manage_plans__" sx={{ color: 'primary.main', fontWeight: 600 }}>
+                                    + Add new / Manage plans…
+                                  </MenuItem>
+                                )}
+                              </TextField>
+                              {isAdministrator && (
+                                <Button
+                                  size="small"
+                                  variant="text"
+                                  onClick={openManageSalesPlans}
+                                  startIcon={<PriceChangeOutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                  sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
+                                >
+                                  + Manage plans
+                                </Button>
+                              )}
                               {!salesPlans.some((plan) => (
                                 plan.amount !== null && plan.duration_months !== null
                               )) && (
-                                <MenuItem value="" disabled>No plans configured</MenuItem>
-                              )}
-                              {salesPlans
-                                .filter((plan) => (
-                                  plan.amount !== null && plan.duration_months !== null
-                                ))
-                                .map((plan) => (
-                                <MenuItem key={plan.id} value={plan.id}>{plan.name}</MenuItem>
-                              ))}
-                              {isAdministrator && (
-                                <MenuItem value="__manage_plans__" sx={{ color: 'primary.main', fontWeight: 600 }}>
-                                  + Add new / Manage plans…
-                                </MenuItem>
-                              )}
-                            </TextField>
-                            {isAdministrator && (
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={openManageSalesPlans}
-                                startIcon={<PriceChangeOutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
-                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
-                              >
-                                + Manage plans
-                              </Button>
-                            )}
-                            {!salesPlans.some((plan) => (
-                              plan.amount !== null && plan.duration_months !== null
-                            )) && (
-                              <Typography className="organization-option-empty">
-                                {isAdministrator
-                                  ? 'Add a sales plan before saving.'
-                                  : 'Ask an administrator to add a sales plan.'}
-                              </Typography>
-                            )}
-                          </Box>
-                          <TextField
-                            size="small"
-                            name="plan_expiry_date"
-                            label="Plan expiry (DD-MM-YYYY)"
-                            value={formatSalesDate(salesPlanExpiryDate)}
-                            required={Boolean(selectedSalesPlan)}
-                            InputProps={{ readOnly: true }}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                          />
-                          <TextField
-                            size="small"
-                            name="amount"
-                            label="Amount (INR)"
-                            type="number"
-                            value={selectedSalesPlan?.amount || ''}
-                            required={Boolean(selectedSalesPlan)}
-                            InputProps={{ readOnly: true }}
-                            helperText={selectedSalesPlan ? `${selectedSalesPlan.duration_months} mo plan` : ''}
-                            inputProps={{ min: 0, step: '0.01' }}
-                          />
-                          <TextField
-                            size="small"
-                            name="cre_id"
-                            label="CRE name & ID"
-                            select
-                            required
-                            defaultValue={salesEntryBeingEdited?.cre_id ?? ''}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                          >
-                            {!salesEmployees.length && (
-                              <MenuItem value="" disabled>No eligible employees</MenuItem>
-                            )}
-                            {salesEmployees.map((employee) => (
-                              <MenuItem key={employee.id} value={employee.id}>
-                                {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          <TextField
-                            size="small"
-                            name="assigned_to_id"
-                            label="Assigned to"
-                            select
-                            defaultValue={salesEntryBeingEdited?.assigned_to_id ?? ''}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                            helperText={(canManageEmployeeDirectory || canManageAccounts) ? (
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={(e) => {
-                                  e.preventDefault()
-                                  e.stopPropagation()
-                                  openCreateEmployeeDialog()
-                                }}
-                                startIcon={<PersonAddAlt1OutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
-                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
-                              >
-                                + Add employee
-                              </Button>
-                            ) : undefined}
-                          >
-                            <MenuItem value="">
-                              <em>None / Unassigned</em>
-                            </MenuItem>
-                            {salesEmployees.map((employee) => (
-                              <MenuItem key={employee.id} value={employee.id}>
-                                {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          <TextField
-                            size="small"
-                            name="payment_status"
-                            label="Payment status"
-                            select
-                            value={salesPaymentStatus}
-                            onChange={(event) => {
-                              setSalesPaymentStatus(event.target.value)
-                              setSalesRefundAmount('')
-                            }}
-                            slotProps={{ inputLabel: { shrink: true } }}
-                          >
-                            <MenuItem value="paid">Paid</MenuItem>
-                            <MenuItem value="unpaid">Unpaid</MenuItem>
-                            <MenuItem value="partial">Partial</MenuItem>
-                            <MenuItem value="refund">Refund</MenuItem>
-                          </TextField>
-                          <Box className="inventory-item-type-field">
+                                  <Typography className="organization-option-empty">
+                                    {isAdministrator
+                                      ? 'Add a sales plan before saving.'
+                                      : 'Ask an administrator to add a sales plan.'}
+                                  </Typography>
+                                )}
+                            </Box>
                             <TextField
                               size="small"
-                              name="payment_method"
-                              label="Payment method"
+                              name="plan_expiry_date"
+                              label="Plan expiry (DD-MM-YYYY)"
+                              value={formatSalesDate(salesPlanExpiryDate)}
+                              required={Boolean(selectedSalesPlan)}
+                              InputProps={{ readOnly: true }}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            />
+                            <TextField
+                              size="small"
+                              name="amount"
+                              label="Amount (INR)"
+                              type="number"
+                              value={selectedSalesPlan?.amount || ''}
+                              required={Boolean(selectedSalesPlan)}
+                              InputProps={{ readOnly: true }}
+                              helperText={selectedSalesPlan ? `${selectedSalesPlan.duration_months} mo plan` : ''}
+                              inputProps={{ min: 0, step: '0.01' }}
+                            />
+                            <TextField
+                              size="small"
+                              name="cre_id"
+                              label="CRE name & ID"
                               select
                               required
-                              fullWidth
-                              value={salesPaymentMethod}
+                              defaultValue={salesEntryBeingEdited?.cre_id ?? ''}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                            >
+                              {!salesEmployees.length && (
+                                <MenuItem value="" disabled>No eligible employees</MenuItem>
+                              )}
+                              {salesEmployees.map((employee) => (
+                                <MenuItem key={employee.id} value={employee.id}>
+                                  {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                            <TextField
+                              size="small"
+                              name="assigned_to_id"
+                              label="Assigned to"
+                              select
+                              defaultValue={salesEntryBeingEdited?.assigned_to_id ?? ''}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                              helperText={(canManageEmployeeDirectory || canManageAccounts) ? (
+                                <Button
+                                  size="small"
+                                  variant="text"
+                                  onClick={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    openCreateEmployeeDialog()
+                                  }}
+                                  startIcon={<PersonAddAlt1OutlinedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                  sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
+                                >
+                                  + Add employee
+                                </Button>
+                              ) : undefined}
+                            >
+                              <MenuItem value="">
+                                <em>None / Unassigned</em>
+                              </MenuItem>
+                              {salesEmployees.map((employee) => (
+                                <MenuItem key={employee.id} value={employee.id}>
+                                  {employee.full_name} · {employee.employee_id}{employee.username ? ` (@${employee.username})` : ''}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                            <TextField
+                              size="small"
+                              name="payment_status"
+                              label="Payment status"
+                              select
+                              value={salesPaymentStatus}
                               onChange={(event) => {
-                                if (event.target.value === '__manage_payment_methods__') {
-                                  setPaymentMethodDialogOpen(true)
-                                  return
-                                }
-                                setSalesPaymentMethod(event.target.value)
+                                setSalesPaymentStatus(event.target.value)
+                                setSalesRefundAmount('')
                               }}
                               slotProps={{ inputLabel: { shrink: true } }}
                             >
-                              {!salesPaymentMethods.length && (
-                                <MenuItem value="" disabled>No payment methods configured</MenuItem>
-                              )}
-                              {salesPaymentMethods.map((pm) => (
-                                <MenuItem key={pm.id} value={pm.name}>
-                                  {pm.name}
-                                </MenuItem>
-                              ))}
-                              {isAdministrator && (
-                                <MenuItem value="__manage_payment_methods__" sx={{ color: 'primary.main', fontWeight: 600 }}>
-                                  + Add new / Manage payment methods…
-                                </MenuItem>
-                              )}
+                              <MenuItem value="paid">Paid</MenuItem>
+                              <MenuItem value="unpaid">Unpaid</MenuItem>
+                              <MenuItem value="partial">Partial</MenuItem>
+                              <MenuItem value="refund">Refund</MenuItem>
                             </TextField>
-                            {isAdministrator && (
-                              <Button
+                            <Box className="inventory-item-type-field">
+                              <TextField
                                 size="small"
-                                variant="text"
-                                onClick={() => setPaymentMethodDialogOpen(true)}
-                                startIcon={<AddCircleOutlineRoundedIcon sx={{ fontSize: '0.875rem !important' }} />}
-                                sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
+                                name="payment_method"
+                                label="Payment method"
+                                select
+                                required
+                                fullWidth
+                                value={salesPaymentMethod}
+                                onChange={(event) => {
+                                  if (event.target.value === '__manage_payment_methods__') {
+                                    setPaymentMethodDialogOpen(true)
+                                    return
+                                  }
+                                  setSalesPaymentMethod(event.target.value)
+                                }}
+                                slotProps={{ inputLabel: { shrink: true } }}
                               >
-                                + Manage methods
-                              </Button>
-                            )}
-                          </Box>
-                          <TextField
-                            size="small"
-                            name="amount_received"
-                            label="Amount received (INR)"
-                            type="number"
-                            required={salesPaymentStatus === 'partial' || salesPaymentStatus === 'refund'}
-                            value={salesAmountReceivedValue}
-                            onChange={(event) => setSalesAmountReceived(event.target.value)}
-                            InputProps={{
-                              readOnly: salesPaymentStatus === 'paid'
-                                || salesPaymentStatus === 'unpaid',
-                            }}
-                            inputProps={{ min: 0, step: '0.01' }}
-                          />
-                          {salesPaymentStatus === 'refund' ? (
+                                {!salesPaymentMethods.length && (
+                                  <MenuItem value="" disabled>No payment methods configured</MenuItem>
+                                )}
+                                {salesPaymentMethods.map((pm) => (
+                                  <MenuItem key={pm.id} value={pm.name}>
+                                    {pm.name}
+                                  </MenuItem>
+                                ))}
+                                {isAdministrator && (
+                                  <MenuItem value="__manage_payment_methods__" sx={{ color: 'primary.main', fontWeight: 600 }}>
+                                    + Add new / Manage payment methods…
+                                  </MenuItem>
+                                )}
+                              </TextField>
+                              {isAdministrator && (
+                                <Button
+                                  size="small"
+                                  variant="text"
+                                  onClick={() => setPaymentMethodDialogOpen(true)}
+                                  startIcon={<AddCircleOutlineRoundedIcon sx={{ fontSize: '0.875rem !important' }} />}
+                                  sx={{ textTransform: 'none', py: 0, px: 0.5, minHeight: 'auto', fontSize: '0.7rem', mt: 0.25 }}
+                                >
+                                  + Manage methods
+                                </Button>
+                              )}
+                            </Box>
                             <TextField
                               size="small"
-                              name="refund_amount"
-                              label="Refund amount (INR)"
+                              name="amount_received"
+                              label="Amount received (INR)"
                               type="number"
-                              required
-                              value={salesRefundAmount}
-                              onChange={(event) => setSalesRefundAmount(event.target.value)}
-                              inputProps={{ min: 0.01, step: '0.01' }}
+                              required={salesPaymentStatus === 'partial' || salesPaymentStatus === 'refund'}
+                              value={salesAmountReceivedValue}
+                              onChange={(event) => setSalesAmountReceived(event.target.value)}
+                              InputProps={{
+                                readOnly: salesPaymentStatus === 'paid'
+                                  || salesPaymentStatus === 'unpaid',
+                              }}
+                              inputProps={{ min: 0, step: '0.01' }}
                             />
-                          ) : (
-                            <input type="hidden" name="refund_amount" value="0" />
-                          )}
-                        </Box>
+                            {salesPaymentStatus === 'refund' ? (
+                              <TextField
+                                size="small"
+                                name="refund_amount"
+                                label="Refund amount (INR)"
+                                type="number"
+                                required
+                                value={salesRefundAmount}
+                                onChange={(event) => setSalesRefundAmount(event.target.value)}
+                                inputProps={{ min: 0.01, step: '0.01' }}
+                              />
+                            ) : (
+                              <input type="hidden" name="refund_amount" value="0" />
+                            )}
+                          </Box>
+                        </DialogContent>
+                        <DialogActions>
+                          <Button
+                            onClick={() => {
+                              setSalesCreateOpen(false)
+                              setSalesEntryBeingEdited(null)
+                              setSalesSelectedPlanId('')
+                              setSalesSaleDate(formatSalesDate(TODAY))
+                              setSalesPaymentStatus('paid')
+                              setSalesPaymentMethod('upi')
+                              setSalesAddress('')
+                              setSalesAmountReceived('')
+                              setSalesRefundAmount('')
+                            }}
+                            disabled={loading}
+                          >
+                            Cancel
+                          </Button>
+                          <Button type="submit" variant="contained" disabled={loading}>
+                            {loading
+                              ? <CircularProgress size={21} color="inherit" />
+                              : salesEntryBeingEdited
+                                ? 'Update sales entry'
+                                : 'Save sales entry'}
+                          </Button>
+                        </DialogActions>
+                      </Box>
+                    </Dialog>
+                    <Dialog
+                      open={Boolean(salesEntryBeingDeleted)}
+                      onClose={() => setSalesEntryBeingDeleted(null)}
+                      aria-labelledby="sales-entry-delete-title"
+                    >
+                      <DialogTitle id="sales-entry-delete-title">
+                        Delete sales entry?
+                      </DialogTitle>
+                      <DialogContent>
+                        <Typography>
+                          This will permanently delete sales entry
+                          {' '}
+                          {salesEntryBeingDeleted?.sl_no}.
+                        </Typography>
                       </DialogContent>
                       <DialogActions>
                         <Button
-                          onClick={() => {
-                            setSalesCreateOpen(false)
-                            setSalesEntryBeingEdited(null)
-                            setSalesSelectedPlanId('')
-                            setSalesSaleDate(formatSalesDate(TODAY))
-                            setSalesPaymentStatus('paid')
-                            setSalesPaymentMethod('upi')
-                            setSalesAddress('')
-                            setSalesAmountReceived('')
-                            setSalesRefundAmount('')
-                          }}
+                          onClick={() => setSalesEntryBeingDeleted(null)}
                           disabled={loading}
                         >
                           Cancel
                         </Button>
-                        <Button type="submit" variant="contained" disabled={loading}>
+                        <Button
+                          color="error"
+                          variant="contained"
+                          onClick={handleDeleteSalesEntry}
+                          disabled={loading}
+                        >
                           {loading
                             ? <CircularProgress size={21} color="inherit" />
-                            : salesEntryBeingEdited
-                              ? 'Update sales entry'
-                              : 'Save sales entry'}
+                            : 'Delete entry'}
                         </Button>
                       </DialogActions>
-                    </Box>
-                  </Dialog>
-                  <Dialog
-                    open={Boolean(salesEntryBeingDeleted)}
-                    onClose={() => setSalesEntryBeingDeleted(null)}
-                    aria-labelledby="sales-entry-delete-title"
-                  >
-                    <DialogTitle id="sales-entry-delete-title">
-                      Delete sales entry?
-                    </DialogTitle>
-                    <DialogContent>
-                      <Typography>
-                        This will permanently delete sales entry
-                        {' '}
-                        {salesEntryBeingDeleted?.sl_no}.
-                      </Typography>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button
-                        onClick={() => setSalesEntryBeingDeleted(null)}
-                        disabled={loading}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        color="error"
-                        variant="contained"
-                        onClick={handleDeleteSalesEntry}
-                        disabled={loading}
-                      >
-                        {loading
-                          ? <CircularProgress size={21} color="inherit" />
-                          : 'Delete entry'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-                  <Dialog
-                    open={salesPlanDialogOpen}
-                    onClose={() => {
-                      setSalesPlanDialogOpen(false)
-                      setSalesPlanBeingEdited(null)
-                    }}
-                    fullWidth
-                    maxWidth="sm"
-                    aria-labelledby="sales-plan-dialog-title"
-                  >
-                    <DialogTitle id="sales-plan-dialog-title">Manage sales plans</DialogTitle>
-                    <DialogContent dividers>
-                      {salesPlans.map((plan) => (
-                        <Box className="organization-option-row" key={plan.id}>
-                          <Box>
-                            <Typography>{plan.name}</Typography>
-                            <Typography variant="body2" color="text.secondary">
-                              {plan.amount === null
-                                ? 'Amount not set'
-                                : formatSalary(Number(plan.amount))}
-                              {' · '}
-                              {plan.duration_months === null
-                                ? 'Duration not set'
-                                : `${plan.duration_months} months`}
-                            </Typography>
-                          </Box>
-                          <Box>
-                            <IconButton
-                              aria-label={`Edit ${plan.name} plan`}
-                              onClick={() => setSalesPlanBeingEdited(plan)}
-                              disabled={loading}
-                              size="small"
-                            >
-                              <EditOutlinedIcon fontSize="small" />
-                            </IconButton>
-                            <IconButton
-                              aria-label={`Delete ${plan.name} plan`}
-                              onClick={() => setSalesPlanBeingDeleted(plan)}
-                              disabled={loading}
-                              size="small"
-                            >
-                              <DeleteOutlineRoundedIcon fontSize="small" />
-                            </IconButton>
-                          </Box>
-                        </Box>
-                      ))}
-                      {!salesPlans.length && (
-                        <Typography color="text.secondary">
-                          No plans configured yet.
-                        </Typography>
-                      )}
-                      <Box
-                        component="form"
-                        onSubmit={handleSaveSalesPlan}
-                        className="sales-plan-form"
-                        key={salesPlanBeingEdited?.id || 'new-sales-plan'}
-                      >
-                        <Typography component="h3">
-                          {salesPlanBeingEdited ? 'Edit plan' : 'Add plan'}
-                        </Typography>
-                        <Box className="inventory-form-grid">
-                          <TextField
-                            name="name"
-                            label="Plan name"
-                            required
-                            defaultValue={salesPlanBeingEdited?.name || ''}
-                            inputProps={{ maxLength: 100 }}
-                          />
-                          <TextField
-                            name="amount"
-                            label="Plan amount (INR)"
-                            type="number"
-                            required
-                            defaultValue={salesPlanBeingEdited?.amount ?? ''}
-                            inputProps={{ min: 0, step: '0.01' }}
-                          />
-                          <TextField
-                            name="duration_months"
-                            label="Plan duration (months)"
-                            type="number"
-                            required
-                            defaultValue={salesPlanBeingEdited?.duration_months ?? ''}
-                            inputProps={{ min: 1, step: 1 }}
-                          />
-                        </Box>
-                        <DialogActions>
-                          {salesPlanBeingEdited && (
-                            <Button
-                              onClick={() => setSalesPlanBeingEdited(null)}
-                              disabled={loading}
-                            >
-                              Cancel edit
-                            </Button>
-                          )}
-                          <Button type="submit" variant="contained" disabled={loading}>
-                            {loading
-                              ? <CircularProgress size={21} color="inherit" />
-                              : salesPlanBeingEdited ? 'Save plan' : 'Add plan'}
-                          </Button>
-                        </DialogActions>
-                      </Box>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button
-                        onClick={() => {
-                          setSalesPlanDialogOpen(false)
-                          setSalesPlanBeingEdited(null)
-                        }}
-                      >
-                        Done
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-                  <Dialog
-                    open={Boolean(salesPlanBeingDeleted)}
-                    onClose={() => setSalesPlanBeingDeleted(null)}
-                    aria-labelledby="sales-plan-delete-title"
-                  >
-                    <DialogTitle id="sales-plan-delete-title">Delete sales plan?</DialogTitle>
-                    <DialogContent>
-                      <Typography>
-                        Delete the {salesPlanBeingDeleted?.name} plan? Plans used by sales entries
-                        cannot be deleted.
-                      </Typography>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button
-                        onClick={() => setSalesPlanBeingDeleted(null)}
-                        disabled={loading}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        color="error"
-                        variant="contained"
-                        onClick={() => handleDeleteSalesPlan(salesPlanBeingDeleted)}
-                        disabled={loading}
-                      >
-                        {loading
-                          ? <CircularProgress size={21} color="inherit" />
-                          : 'Delete plan'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-                  <Dialog
-                    open={paymentMethodDialogOpen}
-                    onClose={() => setPaymentMethodDialogOpen(false)}
-                    fullWidth
-                    maxWidth="sm"
-                    aria-labelledby="sales-payment-methods-title"
-                  >
-                    <Box component="form" onSubmit={handleCreatePaymentMethod}>
-                      <DialogTitle id="sales-payment-methods-title">Manage payment methods</DialogTitle>
+                    </Dialog>
+                    <Dialog
+                      open={salesPlanDialogOpen}
+                      onClose={() => {
+                        setSalesPlanDialogOpen(false)
+                        setSalesPlanBeingEdited(null)
+                      }}
+                      fullWidth
+                      maxWidth="sm"
+                      aria-labelledby="sales-plan-dialog-title"
+                    >
+                      <DialogTitle id="sales-plan-dialog-title">Manage sales plans</DialogTitle>
                       <DialogContent dividers>
-                        <Typography color="text.secondary" sx={{ mb: 2 }}>
-                          Create or delete payment methods available in sales forms and filters.
-                        </Typography>
-                        {isAdministrator && (
-                          <Box sx={{ display: 'flex', gap: 1, mb: 3 }}>
-                            <TextField
-                              label="New payment method name"
-                              placeholder="e.g. Google Pay, PhonePe, Razorpay"
-                              value={newPaymentMethodName}
-                              onChange={(event) => setNewPaymentMethodName(event.target.value)}
-                              inputProps={{ maxLength: 100 }}
-                              required
-                              fullWidth
-                              size="small"
-                            />
-                            <Button type="submit" variant="contained" disabled={loading} sx={{ whiteSpace: 'nowrap' }}>
-                              Add method
-                            </Button>
-                          </Box>
-                        )}
-                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-                          Existing payment methods ({salesPaymentMethods.length})
-                        </Typography>
-                        {!salesPaymentMethods.length && (
-                          <Typography color="text.secondary">No payment methods configured yet.</Typography>
-                        )}
-                        {salesPaymentMethods.map((pm) => (
-                          <Box
-                            className="organization-option-row"
-                            key={pm.id}
-                            sx={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              py: 0.5,
-                              minHeight: 40,
-                            }}
-                          >
-                            {editingPaymentMethodId === pm.id ? (
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
-                                <TextField
-                                  size="small"
-                                  value={editingPaymentMethodName}
-                                  onChange={(e) => setEditingPaymentMethodName(e.target.value)}
-                                  inputProps={{ maxLength: 100 }}
-                                  autoFocus
-                                  fullWidth
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault()
-                                      handleUpdatePaymentMethod(pm)
-                                    } else if (e.key === 'Escape') {
-                                      setEditingPaymentMethodId(null)
-                                      setEditingPaymentMethodName('')
-                                    }
-                                  }}
-                                />
-                                <IconButton
-                                  size="small"
-                                  color="primary"
-                                  onClick={() => handleUpdatePaymentMethod(pm)}
-                                  disabled={loading || !editingPaymentMethodName.trim()}
-                                  title="Save changes"
-                                >
-                                  <CheckRoundedIcon fontSize="small" />
-                                </IconButton>
-                                <IconButton
-                                  size="small"
-                                  onClick={() => {
-                                    setEditingPaymentMethodId(null)
-                                    setEditingPaymentMethodName('')
-                                  }}
-                                  title="Cancel"
-                                >
-                                  <CloseRoundedIcon fontSize="small" />
-                                </IconButton>
-                              </Box>
-                            ) : (
-                              <>
-                                <Typography sx={{ fontWeight: 500 }}>{pm.name}</Typography>
-                                <Box sx={{ display: 'flex', gap: 0.5 }}>
-                                  {isAdministrator && (
-                                    <IconButton
-                                      aria-label={`Edit ${pm.name} payment method`}
-                                      onClick={() => {
-                                        setEditingPaymentMethodId(pm.id)
-                                        setEditingPaymentMethodName(pm.name)
-                                      }}
-                                      disabled={loading}
-                                      size="small"
-                                      color="primary"
-                                      title="Edit / Rename"
-                                    >
-                                      <EditOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                  )}
-                                  {isAdministrator && (
-                                    <IconButton
-                                      aria-label={`Remove ${pm.name} payment method`}
-                                      onClick={() => handleDeletePaymentMethod(pm)}
-                                      disabled={loading}
-                                      size="small"
-                                      color="error"
-                                      title="Delete"
-                                    >
-                                      <DeleteOutlineRoundedIcon fontSize="small" />
-                                    </IconButton>
-                                  )}
-                                </Box>
-                              </>
-                            )}
+                        {salesPlans.map((plan) => (
+                          <Box className="organization-option-row" key={plan.id}>
+                            <Box>
+                              <Typography>{plan.name}</Typography>
+                              <Typography variant="body2" color="text.secondary">
+                                {plan.amount === null
+                                  ? 'Amount not set'
+                                  : formatSalary(Number(plan.amount))}
+                                {' · '}
+                                {plan.duration_months === null
+                                  ? 'Duration not set'
+                                  : `${plan.duration_months} months`}
+                              </Typography>
+                            </Box>
+                            <Box>
+                              <IconButton
+                                aria-label={`Edit ${plan.name} plan`}
+                                onClick={() => setSalesPlanBeingEdited(plan)}
+                                disabled={loading}
+                                size="small"
+                              >
+                                <EditOutlinedIcon fontSize="small" />
+                              </IconButton>
+                              <IconButton
+                                aria-label={`Delete ${plan.name} plan`}
+                                onClick={() => setSalesPlanBeingDeleted(plan)}
+                                disabled={loading}
+                                size="small"
+                              >
+                                <DeleteOutlineRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Box>
                           </Box>
                         ))}
+                        {!salesPlans.length && (
+                          <Typography color="text.secondary">
+                            No plans configured yet.
+                          </Typography>
+                        )}
+                        <Box
+                          component="form"
+                          onSubmit={handleSaveSalesPlan}
+                          className="sales-plan-form"
+                          key={salesPlanBeingEdited?.id || 'new-sales-plan'}
+                        >
+                          <Typography component="h3">
+                            {salesPlanBeingEdited ? 'Edit plan' : 'Add plan'}
+                          </Typography>
+                          <Box className="inventory-form-grid">
+                            <TextField
+                              name="name"
+                              label="Plan name"
+                              required
+                              defaultValue={salesPlanBeingEdited?.name || ''}
+                              inputProps={{ maxLength: 100 }}
+                            />
+                            <TextField
+                              name="amount"
+                              label="Plan amount (INR)"
+                              type="number"
+                              required
+                              defaultValue={salesPlanBeingEdited?.amount ?? ''}
+                              inputProps={{ min: 0, step: '0.01' }}
+                            />
+                            <TextField
+                              name="duration_months"
+                              label="Plan duration (months)"
+                              type="number"
+                              required
+                              defaultValue={salesPlanBeingEdited?.duration_months ?? ''}
+                              inputProps={{ min: 1, step: 1 }}
+                            />
+                          </Box>
+                          <DialogActions>
+                            {salesPlanBeingEdited && (
+                              <Button
+                                onClick={() => setSalesPlanBeingEdited(null)}
+                                disabled={loading}
+                              >
+                                Cancel edit
+                              </Button>
+                            )}
+                            <Button type="submit" variant="contained" disabled={loading}>
+                              {loading
+                                ? <CircularProgress size={21} color="inherit" />
+                                : salesPlanBeingEdited ? 'Save plan' : 'Add plan'}
+                            </Button>
+                          </DialogActions>
+                        </Box>
                       </DialogContent>
                       <DialogActions>
                         <Button
                           onClick={() => {
-                            setPaymentMethodDialogOpen(false)
-                            setEditingPaymentMethodId(null)
-                            setEditingPaymentMethodName('')
+                            setSalesPlanDialogOpen(false)
+                            setSalesPlanBeingEdited(null)
                           }}
                         >
                           Done
                         </Button>
                       </DialogActions>
-                    </Box>
-                  </Dialog>
-                </Box>
-              )}
+                    </Dialog>
+                    <Dialog
+                      open={Boolean(salesPlanBeingDeleted)}
+                      onClose={() => setSalesPlanBeingDeleted(null)}
+                      aria-labelledby="sales-plan-delete-title"
+                    >
+                      <DialogTitle id="sales-plan-delete-title">Delete sales plan?</DialogTitle>
+                      <DialogContent>
+                        <Typography>
+                          Delete the {salesPlanBeingDeleted?.name} plan? Plans used by sales entries
+                          cannot be deleted.
+                        </Typography>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button
+                          onClick={() => setSalesPlanBeingDeleted(null)}
+                          disabled={loading}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          color="error"
+                          variant="contained"
+                          onClick={() => handleDeleteSalesPlan(salesPlanBeingDeleted)}
+                          disabled={loading}
+                        >
+                          {loading
+                            ? <CircularProgress size={21} color="inherit" />
+                            : 'Delete plan'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
+                    <Dialog
+                      open={paymentMethodDialogOpen}
+                      onClose={() => setPaymentMethodDialogOpen(false)}
+                      fullWidth
+                      maxWidth="sm"
+                      aria-labelledby="sales-payment-methods-title"
+                    >
+                      <Box component="form" onSubmit={handleCreatePaymentMethod}>
+                        <DialogTitle id="sales-payment-methods-title">Manage payment methods</DialogTitle>
+                        <DialogContent dividers>
+                          <Typography color="text.secondary" sx={{ mb: 2 }}>
+                            Create or delete payment methods available in sales forms and filters.
+                          </Typography>
+                          {isAdministrator && (
+                            <Box sx={{ display: 'flex', gap: 1, mb: 3 }}>
+                              <TextField
+                                label="New payment method name"
+                                placeholder="e.g. Google Pay, PhonePe, Razorpay"
+                                value={newPaymentMethodName}
+                                onChange={(event) => setNewPaymentMethodName(event.target.value)}
+                                inputProps={{ maxLength: 100 }}
+                                required
+                                fullWidth
+                                size="small"
+                              />
+                              <Button type="submit" variant="contained" disabled={loading} sx={{ whiteSpace: 'nowrap' }}>
+                                Add method
+                              </Button>
+                            </Box>
+                          )}
+                          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                            Existing payment methods ({salesPaymentMethods.length})
+                          </Typography>
+                          {!salesPaymentMethods.length && (
+                            <Typography color="text.secondary">No payment methods configured yet.</Typography>
+                          )}
+                          {salesPaymentMethods.map((pm) => (
+                            <Box
+                              className="organization-option-row"
+                              key={pm.id}
+                              sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                py: 0.5,
+                                minHeight: 40,
+                              }}
+                            >
+                              {editingPaymentMethodId === pm.id ? (
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
+                                  <TextField
+                                    size="small"
+                                    value={editingPaymentMethodName}
+                                    onChange={(e) => setEditingPaymentMethodName(e.target.value)}
+                                    inputProps={{ maxLength: 100 }}
+                                    autoFocus
+                                    fullWidth
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault()
+                                        handleUpdatePaymentMethod(pm)
+                                      } else if (e.key === 'Escape') {
+                                        setEditingPaymentMethodId(null)
+                                        setEditingPaymentMethodName('')
+                                      }
+                                    }}
+                                  />
+                                  <IconButton
+                                    size="small"
+                                    color="primary"
+                                    onClick={() => handleUpdatePaymentMethod(pm)}
+                                    disabled={loading || !editingPaymentMethodName.trim()}
+                                    title="Save changes"
+                                  >
+                                    <CheckRoundedIcon fontSize="small" />
+                                  </IconButton>
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => {
+                                      setEditingPaymentMethodId(null)
+                                      setEditingPaymentMethodName('')
+                                    }}
+                                    title="Cancel"
+                                  >
+                                    <CloseRoundedIcon fontSize="small" />
+                                  </IconButton>
+                                </Box>
+                              ) : (
+                                <>
+                                  <Typography sx={{ fontWeight: 500 }}>{pm.name}</Typography>
+                                  <Box sx={{ display: 'flex', gap: 0.5 }}>
+                                    {isAdministrator && (
+                                      <IconButton
+                                        aria-label={`Edit ${pm.name} payment method`}
+                                        onClick={() => {
+                                          setEditingPaymentMethodId(pm.id)
+                                          setEditingPaymentMethodName(pm.name)
+                                        }}
+                                        disabled={loading}
+                                        size="small"
+                                        color="primary"
+                                        title="Edit / Rename"
+                                      >
+                                        <EditOutlinedIcon fontSize="small" />
+                                      </IconButton>
+                                    )}
+                                    {isAdministrator && (
+                                      <IconButton
+                                        aria-label={`Remove ${pm.name} payment method`}
+                                        onClick={() => handleDeletePaymentMethod(pm)}
+                                        disabled={loading}
+                                        size="small"
+                                        color="error"
+                                        title="Delete"
+                                      >
+                                        <DeleteOutlineRoundedIcon fontSize="small" />
+                                      </IconButton>
+                                    )}
+                                  </Box>
+                                </>
+                              )}
+                            </Box>
+                          ))}
+                        </DialogContent>
+                        <DialogActions>
+                          <Button
+                            onClick={() => {
+                              setPaymentMethodDialogOpen(false)
+                              setEditingPaymentMethodId(null)
+                              setEditingPaymentMethodName('')
+                            }}
+                          >
+                            Done
+                          </Button>
+                        </DialogActions>
+                      </Box>
+                    </Dialog>
+                  </Box>
+                )}
 
               {isAdministrator && activeWorkspaceSection === 'login-history' && (
                 <Box className="employee-table-card login-history-card" id="login-history">
@@ -5254,12 +5498,22 @@ function App() {
                         >
                           Apply for leave
                         </Button>
+                        {canManageLeaves && (
+                          <Button
+                            variant="outlined"
+                            startIcon={<AssessmentOutlinedIcon />}
+                            onClick={handleOpenLeaveReportDialog}
+                          >
+                            Monthly Report
+                          </Button>
+                        )}
                         {canManageLeaves && isAdministrator && (
                           <Button
                             variant="outlined"
                             startIcon={<HowToRegOutlinedIcon />}
                             onClick={() => {
                               setSelectedRecommenderId(leaveAuthorities?.configs?.[0]?.recommending_authority_id || '')
+                              setSelectedRecommender2Id(leaveAuthorities?.configs?.[0]?.recommending_authority_2_id || '')
                               setSelectedApproverId(leaveAuthorities?.configs?.[0]?.approving_authority_id || '')
                               setAuthorityConfigOpen(true)
                             }}
@@ -5369,260 +5623,429 @@ function App() {
 
                     {/* TAB 1: Continuous Matrix */}
                     {canManageLeaves && effectiveLeaveTab === 'matrix' && (
-                    <Box>
-                      <Box className="matrix-controls-bar">
-                        <Box className="matrix-month-nav">
-                          <IconButton size="small" onClick={navigatePreviousMonth} title="Previous month">
-                            <ChevronLeftRoundedIcon />
-                          </IconButton>
-                          <Typography className="matrix-month-title">
-                            {leaveMatrix?.current_month?.month_name || 'Current Month'} — {leaveMatrix?.next_month?.month_name || 'Next Month'}
-                          </Typography>
-                          <IconButton size="small" onClick={navigateNextMonth} title="Next month">
-                            <ChevronRightRoundedIcon />
-                          </IconButton>
-                          <Button size="small" variant="outlined" onClick={resetToCurrentMonth} startIcon={<TodayOutlinedIcon />}>
-                            Today
-                          </Button>
-                        </Box>
-                        <Box className="matrix-filters">
-                          <TextField
-                            size="small"
-                            placeholder="Search employee…"
-                            value={leaveMatrixSearch}
-                            onChange={(e) => setLeaveMatrixSearch(e.target.value)}
-                            InputProps={{
-                              startAdornment: (
-                                <InputAdornment position="start">
-                                  <SearchOutlinedIcon fontSize="small" />
-                                </InputAdornment>
-                              ),
-                            }}
-                          />
-                          <TextField
-                            select
-                            size="small"
-                            value={leaveMatrixOfficeFilter}
-                            onChange={(e) => setLeaveMatrixOfficeFilter(e.target.value)}
-                            InputLabelProps={{ shrink: true }}
-                            label="Office"
-                            sx={{ minWidth: 120 }}
-                          >
-                            <MenuItem value="">All offices</MenuItem>
-                            {organizationOptions.office_locations.map((loc) => (
-                              <MenuItem key={loc.id} value={loc.name}>
-                                {loc.name}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          <TextField
-                            select
-                            size="small"
-                            value={leaveMatrixDeptFilter}
-                            onChange={(e) => setLeaveMatrixDeptFilter(e.target.value)}
-                            InputLabelProps={{ shrink: true }}
-                            label="Department"
-                            sx={{ minWidth: 130 }}
-                          >
-                            <MenuItem value="">All departments</MenuItem>
-                            {organizationOptions.departments.map((dept) => (
-                              <MenuItem key={dept.id} value={dept.name}>
-                                {dept.name}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                        </Box>
-                      </Box>
-
-                      {/* Legend */}
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 1.5, fontSize: '0.8125rem', color: '#666' }}>
-                        <span style={{ fontWeight: 600 }}>Legend:</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className="leave-pill pill-approved" style={{ width: 18, height: 18, fontSize: 8 }}>CL</span>
-                          Approved Full Day
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className="leave-pill pill-half pill-half-morning" style={{ width: 18, height: 18, fontSize: 7 }}>½AM</span>
-                          Approved Half Day (AM / PM)
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className="leave-pill pill-recommended" style={{ width: 18, height: 18, fontSize: 8 }}>REC</span>
-                          Recommended
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span className="leave-pill pill-pending" style={{ width: 18, height: 18, fontSize: 8 }}>PND</span>
-                          Pending
-                        </span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <span style={{ width: 14, height: 14, background: '#3b45ca', borderRadius: 3, display: 'inline-block' }} />
-                          Today
-                        </span>
-                      </Box>
-
-                      {/* Matrix Grid */}
-                      <Box className="matrix-table-container">
-                        <table className="matrix-table">
-                          <thead>
-                            {/* Month Header Row */}
-                            <tr>
-                              <th className="matrix-th matrix-sticky-col" rowSpan={1} style={{ borderBottom: 'none' }} />
-                              {leaveMatrix?.current_month && (
-                                <th
-                                  colSpan={leaveMatrix.current_month.num_days}
-                                  className="matrix-th matrix-month-header month-current"
-                                >
-                                  {leaveMatrix.current_month.month_name} ({leaveMatrix.current_month.num_days} days)
-                                </th>
-                              )}
-                              {leaveMatrix?.next_month && (
-                                <th
-                                  colSpan={leaveMatrix.next_month.num_days}
-                                  className="matrix-th matrix-month-header month-next"
-                                >
-                                  {leaveMatrix.next_month.month_name} ({leaveMatrix.next_month.num_days} days)
-                                </th>
-                              )}
-                            </tr>
-                            {/* Days Subheader Row */}
-                            <tr>
-                              <th className="matrix-th matrix-sticky-col" style={{ padding: '8px 12px', fontSize: 12, fontWeight: 700 }}>
-                                Staff Member
-                              </th>
-                              {[...(leaveMatrix?.current_month?.days || []), ...(leaveMatrix?.next_month?.days || [])].map((day) => (
-                                <th
-                                  key={day.date}
-                                  className={`matrix-th matrix-day-header${day.is_weekend ? ' weekend' : ''}${day.is_today ? ' today' : ''}`}
-                                  title={`${day.date} (${day.weekday})`}
-                                >
-                                  <div className="day-num">{day.day}</div>
-                                  <div className="day-name">{day.weekday.slice(0, 1)}</div>
-                                </th>
+                      <Box>
+                        <Box className="matrix-controls-bar">
+                          <Box className="matrix-month-nav">
+                            <IconButton size="small" onClick={navigatePreviousMonth} title="Previous month">
+                              <ChevronLeftRoundedIcon />
+                            </IconButton>
+                            <Typography className="matrix-month-title">
+                              {leaveMatrix?.current_month?.month_name || 'Current Month'} — {leaveMatrix?.next_month?.month_name || 'Next Month'}
+                            </Typography>
+                            <IconButton size="small" onClick={navigateNextMonth} title="Next month">
+                              <ChevronRightRoundedIcon />
+                            </IconButton>
+                            <Button size="small" variant="outlined" onClick={resetToCurrentMonth} startIcon={<TodayOutlinedIcon />}>
+                              Today
+                            </Button>
+                          </Box>
+                          <Box className="matrix-filters">
+                            <TextField
+                              size="small"
+                              placeholder="Search employee…"
+                              value={leaveMatrixSearch}
+                              onChange={(e) => setLeaveMatrixSearch(e.target.value)}
+                              InputProps={{
+                                startAdornment: (
+                                  <InputAdornment position="start">
+                                    <SearchOutlinedIcon fontSize="small" />
+                                  </InputAdornment>
+                                ),
+                              }}
+                            />
+                            <TextField
+                              select
+                              size="small"
+                              value={leaveMatrixOfficeFilter}
+                              onChange={(e) => setLeaveMatrixOfficeFilter(e.target.value)}
+                              InputLabelProps={{ shrink: true }}
+                              label="Office"
+                              sx={{ minWidth: 120 }}
+                            >
+                              <MenuItem value="">All offices</MenuItem>
+                              {organizationOptions.office_locations.map((loc) => (
+                                <MenuItem key={loc.id} value={loc.name}>
+                                  {loc.name}
+                                </MenuItem>
                               ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {leaveMatrixLoading ? (
-                              <tr>
-                                <td colSpan={1 + ((leaveMatrix?.current_month?.num_days || 30) + (leaveMatrix?.next_month?.num_days || 31))} style={{ padding: 40, textAlign: 'center', color: '#888' }}>
-                                  Loading attendance matrix…
-                                </td>
-                              </tr>
-                            ) : (
-                              (leaveMatrix?.employees || [])
-                                .filter((emp) => {
-                                  if (leaveMatrixSearch && !emp.full_name.toLowerCase().includes(leaveMatrixSearch.toLowerCase()) && !emp.employee_id.toLowerCase().includes(leaveMatrixSearch.toLowerCase())) {
-                                    return false
-                                  }
-                                  if (leaveMatrixOfficeFilter && emp.office_location !== leaveMatrixOfficeFilter) {
-                                    return false
-                                  }
-                                  if (leaveMatrixDeptFilter && emp.department !== leaveMatrixDeptFilter) {
-                                    return false
-                                  }
-                                  return true
-                                })
-                                .map((emp) => {
-                                  const allDays = [...(leaveMatrix?.current_month?.days || []), ...(leaveMatrix?.next_month?.days || [])]
-                                  return (
-                                    <tr key={emp.id}>
-                                      <td className="matrix-td matrix-sticky-col">
-                                        <Box className="matrix-staff-info">
-                                          <Avatar src={emp.avatar} sx={{ width: 28, height: 28, fontSize: 13 }}>
-                                            {emp.full_name?.charAt(0).toUpperCase()}
-                                          </Avatar>
-                                          <Box className="matrix-staff-copy">
-                                            <Typography className="matrix-staff-name" title={emp.full_name}>
-                                              {emp.full_name}
-                                            </Typography>
-                                            <Typography className="matrix-staff-role">
-                                              {[emp.designation, emp.office_location].filter(Boolean).join(' · ')}
-                                            </Typography>
-                                          </Box>
-                                        </Box>
-                                      </td>
-                                      {allDays.map((day) => {
-                                        const leave = emp.leaves?.[day.date]
-                                        return (
-                                          <td
-                                            key={day.date}
-                                            className={`matrix-td matrix-cell${day.is_weekend ? ' weekend' : ''}${day.is_today ? ' today-cell' : ''}`}
-                                          >
-                                            {leave ? (
-                                              <span
-                                                className={`leave-pill ${
-                                                  leave.duration_type === 'half'
-                                                    ? `pill-half pill-half-${leave.half_day_period || 'morning'}`
-                                                    : `pill-${leave.status}`
-                                                }`}
-                                                title={`${emp.full_name} · ${leave.status_label}\nType: ${leave.leave_type_label} (${leave.duration_type === 'half' ? (leave.half_day_period_label || 'Half Day') : 'Full Day'})\nReason: ${leave.reason || 'None'}${leave.recommending_authority ? `\nRecommender: ${leave.recommending_authority}` : ''}${leave.approving_authority ? `\nApprover: ${leave.approving_authority}` : ''}`}
-                                              >
-                                                {leave.duration_type === 'half'
-                                                  ? `½${leave.half_day_period === 'afternoon' ? 'P' : 'A'}`
-                                                  : (leave.leave_type === 'casual' ? 'CL' : leave.leave_type === 'sick' ? 'SL' : leave.leave_type === 'annual' ? 'PL' : 'LV')}
-                                              </span>
-                                            ) : null}
-                                          </td>
-                                        )
-                                      })}
-                                    </tr>
-                                  )
-                                })
-                            )}
-                          </tbody>
-                        </table>
-                      </Box>
-                    </Box>
-                  )}
+                            </TextField>
+                            <TextField
+                              select
+                              size="small"
+                              value={leaveMatrixDeptFilter}
+                              onChange={(e) => setLeaveMatrixDeptFilter(e.target.value)}
+                              InputLabelProps={{ shrink: true }}
+                              label="Department"
+                              sx={{ minWidth: 130 }}
+                            >
+                              <MenuItem value="">All departments</MenuItem>
+                              {organizationOptions.departments.map((dept) => (
+                                <MenuItem key={dept.id} value={dept.name}>
+                                  {dept.name}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          </Box>
+                        </Box>
 
-                  {/* TAB 2: All Applications Table */}
-                  {canManageLeaves && effectiveLeaveTab === 'requests' && (
-                    <Box>
-                      <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-                        {['all', 'pending', 'recommended', 'approved', 'rejected'].map((st) => (
-                          <Button
-                            key={st}
-                            size="small"
-                            variant={leaveStatusFilter === st ? 'contained' : 'outlined'}
-                            onClick={() => setLeaveStatusFilter(st)}
-                            sx={{ textTransform: 'capitalize' }}
-                          >
-                            {st === 'pending' ? 'Pending Recommendation' : st === 'recommended' ? 'Recommended (Pending Approval)' : st}
-                          </Button>
-                        ))}
+                        {/* Legend */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', mb: 1.5, fontSize: '0.8125rem', color: '#666' }}>
+                          <span style={{ fontWeight: 600 }}>Legend:</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span className="leave-pill pill-approved" style={{ width: 18, height: 18, fontSize: 8 }}>CL</span>
+                            Approved Full Day
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span className="leave-pill pill-half pill-half-morning" style={{ width: 18, height: 18, fontSize: 7 }}>½AM</span>
+                            Approved Half Day (AM / PM)
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span className="leave-pill pill-recommended" style={{ width: 18, height: 18, fontSize: 8 }}>REC</span>
+                            Recommended
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span className="leave-pill pill-pending" style={{ width: 18, height: 18, fontSize: 8 }}>PND</span>
+                            Pending
+                          </span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <span style={{ width: 14, height: 14, background: '#3b45ca', borderRadius: 3, display: 'inline-block' }} />
+                            Today
+                          </span>
+                        </Box>
+
+                        {/* Matrix Grid */}
+                        <Box className="matrix-table-container">
+                          <table className="matrix-table">
+                            <thead>
+                              {/* Month Header Row */}
+                              <tr>
+                                <th className="matrix-th matrix-sticky-col" rowSpan={1} style={{ borderBottom: 'none' }} />
+                                {leaveMatrix?.current_month && (
+                                  <th
+                                    colSpan={leaveMatrix.current_month.num_days}
+                                    className="matrix-th matrix-month-header month-current"
+                                  >
+                                    {leaveMatrix.current_month.month_name} ({leaveMatrix.current_month.num_days} days)
+                                  </th>
+                                )}
+                                {leaveMatrix?.next_month && (
+                                  <th
+                                    colSpan={leaveMatrix.next_month.num_days}
+                                    className="matrix-th matrix-month-header month-next"
+                                  >
+                                    {leaveMatrix.next_month.month_name} ({leaveMatrix.next_month.num_days} days)
+                                  </th>
+                                )}
+                              </tr>
+                              {/* Days Subheader Row */}
+                              <tr>
+                                <th className="matrix-th matrix-sticky-col" style={{ padding: '8px 12px', fontSize: 12, fontWeight: 700 }}>
+                                  Staff Member
+                                </th>
+                                {[...(leaveMatrix?.current_month?.days || []), ...(leaveMatrix?.next_month?.days || [])].map((day) => (
+                                  <th
+                                    key={day.date}
+                                    className={`matrix-th matrix-day-header${day.is_weekend ? ' weekend' : ''}${day.is_today ? ' today' : ''}`}
+                                    title={`${day.date} (${day.weekday})`}
+                                  >
+                                    <div className="day-num">{day.day}</div>
+                                    <div className="day-name">{day.weekday.slice(0, 1)}</div>
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {leaveMatrixLoading ? (
+                                <tr>
+                                  <td colSpan={1 + ((leaveMatrix?.current_month?.num_days || 30) + (leaveMatrix?.next_month?.num_days || 31))} style={{ padding: 40, textAlign: 'center', color: '#888' }}>
+                                    Loading attendance matrix…
+                                  </td>
+                                </tr>
+                              ) : (
+                                (leaveMatrix?.employees || [])
+                                  .filter((emp) => {
+                                    if (leaveMatrixSearch && !emp.full_name.toLowerCase().includes(leaveMatrixSearch.toLowerCase()) && !emp.employee_id.toLowerCase().includes(leaveMatrixSearch.toLowerCase())) {
+                                      return false
+                                    }
+                                    if (leaveMatrixOfficeFilter && emp.office_location !== leaveMatrixOfficeFilter) {
+                                      return false
+                                    }
+                                    if (leaveMatrixDeptFilter && emp.department !== leaveMatrixDeptFilter) {
+                                      return false
+                                    }
+                                    return true
+                                  })
+                                  .map((emp) => {
+                                    const allDays = [...(leaveMatrix?.current_month?.days || []), ...(leaveMatrix?.next_month?.days || [])]
+                                    return (
+                                      <tr key={emp.id}>
+                                        <td className="matrix-td matrix-sticky-col">
+                                          <Box className="matrix-staff-info">
+                                            <Avatar src={emp.avatar} sx={{ width: 28, height: 28, fontSize: 13 }}>
+                                              {emp.full_name?.charAt(0).toUpperCase()}
+                                            </Avatar>
+                                            <Box className="matrix-staff-copy">
+                                              <Typography className="matrix-staff-name" title={emp.full_name}>
+                                                {emp.full_name}
+                                              </Typography>
+                                              <Typography className="matrix-staff-role">
+                                                {[emp.designation, emp.office_location].filter(Boolean).join(' · ')}
+                                              </Typography>
+                                            </Box>
+                                          </Box>
+                                        </td>
+                                        {allDays.map((day) => {
+                                          const leave = emp.leaves?.[day.date]
+                                          return (
+                                            <td
+                                              key={day.date}
+                                              className={`matrix-td matrix-cell${day.is_weekend ? ' weekend' : ''}${day.is_today ? ' today-cell' : ''}`}
+                                            >
+                                              {leave ? (
+                                                <span
+                                                  className={`leave-pill ${leave.duration_type === 'half'
+                                                      ? `pill-half pill-half-${leave.half_day_period || 'morning'}`
+                                                      : `pill-${leave.status}`
+                                                    }`}
+                                                  title={`${emp.full_name} · ${leave.status_label}\nType: ${leave.leave_type_label} (${leave.duration_type === 'half' ? (leave.half_day_period_label || 'Half Day') : 'Full Day'})\nReason: ${leave.reason || 'None'}${leave.recommending_authority ? `\nRecommender: ${leave.recommending_authority}` : ''}${leave.approving_authority ? `\nApprover: ${leave.approving_authority}` : ''}${isAdministrator ? '\n(Click to delete leave record)' : ''}`}
+                                                  onClick={() => {
+                                                    if (isAdministrator && leave.id) {
+                                                      setLeaveBeingDeleted({
+                                                        id: leave.id,
+                                                        employee_name: emp.full_name,
+                                                        start_date: leave.start_date || day.date,
+                                                        end_date: leave.end_date || day.date,
+                                                        total_days: leave.total_days || 1,
+                                                        leave_type_label: leave.leave_type_label,
+                                                        status: leave.status,
+                                                        status_label: leave.status_label,
+                                                        reason: leave.reason,
+                                                      })
+                                                    }
+                                                  }}
+                                                  style={{ cursor: isAdministrator ? 'pointer' : 'default' }}
+                                                >
+                                                  {leave.duration_type === 'half'
+                                                    ? `½${leave.half_day_period === 'afternoon' ? 'P' : 'A'}`
+                                                    : (leave.leave_type === 'casual' ? 'CL' : leave.leave_type === 'sick' ? 'SL' : leave.leave_type === 'annual' ? 'PL' : 'LV')}
+                                                </span>
+                                              ) : null}
+                                            </td>
+                                          )
+                                        })}
+                                      </tr>
+                                    )
+                                  })
+                              )}
+                            </tbody>
+                          </table>
+                        </Box>
                       </Box>
-                      <Box className="employee-table-scroll">
-                        <Table size="small" aria-label="Leave applications">
-                          <TableHead>
-                            <TableRow>
-                              <TableCell>Applicant</TableCell>
-                              <TableCell>Leave Type &amp; Duration</TableCell>
-                              <TableCell>Dates</TableCell>
-                              <TableCell>Days</TableCell>
-                              <TableCell>Reason</TableCell>
-                              <TableCell>Status</TableCell>
-                              <TableCell>Recommending Authority</TableCell>
-                              <TableCell>Approving Authority</TableCell>
-                              <TableCell align="right">Actions</TableCell>
-                            </TableRow>
-                          </TableHead>
-                          <TableBody>
-                            {leaveRequests
-                              .filter((req) => leaveStatusFilter === 'all' || req.status === leaveStatusFilter)
-                              .map((req) => (
-                                <TableRow key={req.id} hover>
-                                  <TableCell>
-                                    <Box className="table-employee">
-                                      <Avatar src={req.employee_avatar} className="table-avatar">
-                                        {req.employee_name?.charAt(0).toUpperCase()}
-                                      </Avatar>
-                                      <Box>
-                                        <Typography className="table-person-name">{req.employee_name}</Typography>
-                                        <Typography className="table-username">
-                                          {[req.employee_code, req.employee_designation].filter(Boolean).join(' · ')}
-                                        </Typography>
+                    )}
+
+                    {/* TAB 2: All Applications Table */}
+                    {canManageLeaves && effectiveLeaveTab === 'requests' && (
+                      <Box>
+                        <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+                          {['all', 'pending', 'recommended', 'approved', 'rejected'].map((st) => (
+                            <Button
+                              key={st}
+                              size="small"
+                              variant={leaveStatusFilter === st ? 'contained' : 'outlined'}
+                              onClick={() => setLeaveStatusFilter(st)}
+                              sx={{ textTransform: 'capitalize' }}
+                            >
+                              {st === 'pending' ? 'Pending Recommendation' : st === 'recommended' ? 'Recommended (Pending Approval)' : st}
+                            </Button>
+                          ))}
+                        </Box>
+                        <Box className="employee-table-scroll">
+                          <Table size="small" aria-label="Leave applications">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>Applicant</TableCell>
+                                <TableCell>Leave Type &amp; Duration</TableCell>
+                                <TableCell>Dates</TableCell>
+                                <TableCell>Days</TableCell>
+                                <TableCell>Reason</TableCell>
+                                <TableCell>Status</TableCell>
+                                <TableCell>Recommending Authority</TableCell>
+                                <TableCell>Approving Authority</TableCell>
+                                <TableCell align="right">Actions</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {leaveRequests
+                                .filter((req) => leaveStatusFilter === 'all' || req.status === leaveStatusFilter)
+                                .map((req) => (
+                                  <TableRow key={req.id} hover>
+                                    <TableCell>
+                                      <Box className="table-employee">
+                                        <Avatar src={req.employee_avatar} className="table-avatar">
+                                          {req.employee_name?.charAt(0).toUpperCase()}
+                                        </Avatar>
+                                        <Box>
+                                          <Typography className="table-person-name">{req.employee_name}</Typography>
+                                          <Typography className="table-username">
+                                            {[req.employee_code, req.employee_designation].filter(Boolean).join(' · ')}
+                                          </Typography>
+                                        </Box>
                                       </Box>
-                                    </Box>
+                                    </TableCell>
+                                    <TableCell>
+                                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
+                                      <Typography variant="caption" sx={{ color: '#777' }}>
+                                        {req.duration_type === 'half' ? `Half day (${req.half_day_period_label})` : 'Full day'}
+                                      </Typography>
+                                    </TableCell>
+                                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                      {req.start_date === req.end_date ? req.start_date : `${req.start_date} → ${req.end_date}`}
+                                    </TableCell>
+                                    <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
+                                    <TableCell sx={{ maxWidth: 220 }}>
+                                      <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
+                                    </TableCell>
+                                    <TableCell>
+                                      <span className={`role-chip ${req.status === 'approved' ? 'role-admin' : req.status === 'recommended' ? 'role-manager' : req.status === 'pending' ? 'role-team_leader' : ''}`}>
+                                        {req.status_label}
+                                      </span>
+                                    </TableCell>
+                                    <TableCell>
+                                      <Typography variant="body2">
+                                        {[req.recommending_authority_name, req.recommending_authority_2_name].filter(Boolean).join(' / ') || '—'}
+                                      </Typography>
+                                      {req.recommended_by_name && (
+                                        <Typography variant="caption" sx={{ color: '#0b9e4d', display: 'block', fontWeight: 600 }}>
+                                          ✓ By {req.recommended_by_name}
+                                        </Typography>
+                                      )}
+                                    </TableCell>
+                                    <TableCell>
+                                      <Typography variant="body2">{req.approving_authority_name || '—'}</Typography>
+                                      {req.approved_by_name && (
+                                        <Typography variant="caption" sx={{ color: '#0b9e4d', display: 'block', fontWeight: 600 }}>
+                                          ✓ By {req.approved_by_name}
+                                        </Typography>
+                                      )}
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                                      {req.can_recommend && (
+                                        <>
+                                          <Button
+                                            size="small"
+                                            variant="contained"
+                                            color="warning"
+                                            startIcon={<ThumbUpAltOutlinedIcon />}
+                                            onClick={() => {
+                                              setLeaveBeingRecommended(req)
+                                              setRecommendRemarks('')
+                                            }}
+                                            sx={{ mr: 1 }}
+                                          >
+                                            Recommend
+                                          </Button>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            onClick={() => {
+                                              setLeaveBeingRejected(req)
+                                              setRejectionReasonInput('')
+                                            }}
+                                            sx={{ mr: 1 }}
+                                          >
+                                            Reject
+                                          </Button>
+                                        </>
+                                      )}
+                                      {req.can_approve && (
+                                        <>
+                                          <Button
+                                            size="small"
+                                            variant="contained"
+                                            color="success"
+                                            startIcon={<CheckCircleOutlineRoundedIcon />}
+                                            onClick={() => {
+                                              setLeaveBeingApproved(req)
+                                              setApproveRemarks('')
+                                            }}
+                                            sx={{ mr: 1 }}
+                                          >
+                                            Approve
+                                          </Button>
+                                          <Button
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            onClick={() => {
+                                              setLeaveBeingRejected(req)
+                                              setRejectionReasonInput('')
+                                            }}
+                                            sx={{ mr: 1 }}
+                                          >
+                                            Reject
+                                          </Button>
+                                        </>
+                                      )}
+                                      {req.can_cancel && (
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="inherit"
+                                          onClick={() => handleCancelLeave(req)}
+                                          sx={{ ml: 1 }}
+                                        >
+                                          Cancel
+                                        </Button>
+                                      )}
+                                      {(isAdministrator || req.can_delete) && (
+                                        <Button
+                                          size="small"
+                                          variant="outlined"
+                                          color="error"
+                                          startIcon={<DeleteOutlineRoundedIcon />}
+                                          onClick={() => setLeaveBeingDeleted(req)}
+                                          sx={{ ml: 1 }}
+                                          title={req.status === 'approved' ? 'Delete approved leave record' : 'Delete leave request'}
+                                        >
+                                          Delete
+                                        </Button>
+                                      )}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                              {!leaveRequests.length && (
+                                <TableRow>
+                                  <TableCell colSpan={9} align="center" className="table-empty">
+                                    No leave requests found.
                                   </TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
+                        </Box>
+                      </Box>
+                    )}
+
+                    {/* TAB 3: My Applications */}
+                    {effectiveLeaveTab === 'mine' && (
+                      <Box>
+                        <Box className="employee-table-scroll">
+                          <Table size="small" aria-label="My leave applications">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>Leave Type &amp; Duration</TableCell>
+                                <TableCell>Dates</TableCell>
+                                <TableCell>Days</TableCell>
+                                <TableCell>Reason</TableCell>
+                                <TableCell>Status</TableCell>
+                                <TableCell>Workflow Tracking</TableCell>
+                                <TableCell align="right">Actions</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {myLeaveList.map((req) => (
+                                <TableRow key={req.id} hover>
                                   <TableCell>
                                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
                                     <Typography variant="caption" sx={{ color: '#777' }}>
@@ -5635,6 +6058,11 @@ function App() {
                                   <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
                                   <TableCell sx={{ maxWidth: 220 }}>
                                     <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
+                                    {req.rejection_reason && (
+                                      <Typography variant="caption" sx={{ color: '#dc2626', display: 'block', mt: 0.5 }}>
+                                        Rejection note: {req.rejection_reason}
+                                      </Typography>
+                                    )}
                                   </TableCell>
                                   <TableCell>
                                     <span className={`role-chip ${req.status === 'approved' ? 'role-admin' : req.status === 'recommended' ? 'role-manager' : req.status === 'pending' ? 'role-team_leader' : ''}`}>
@@ -5642,732 +6070,902 @@ function App() {
                                     </span>
                                   </TableCell>
                                   <TableCell>
-                                    <Typography variant="body2">{req.recommending_authority_name || '—'}</Typography>
-                                    {req.recommended_by_name && (
-                                      <Typography variant="caption" sx={{ color: '#0b9e4d', display: 'block' }}>
-                                        ✓ By {req.recommended_by_name}
-                                      </Typography>
-                                    )}
-                                  </TableCell>
-                                  <TableCell>
-                                    <Typography variant="body2">{req.approving_authority_name || '—'}</Typography>
-                                    {req.approved_by_name && (
-                                      <Typography variant="caption" sx={{ color: '#0b9e4d', display: 'block' }}>
-                                        ✓ By {req.approved_by_name}
-                                      </Typography>
-                                    )}
+                                    <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
+                                      1. Recommended: {req.recommended_by_name ? `✓ ${req.recommended_by_name}` : [req.recommending_authority_name, req.recommending_authority_2_name].filter(Boolean).length ? `⏳ Awaiting ${[req.recommending_authority_name, req.recommending_authority_2_name].filter(Boolean).join(' / ')}` : 'Pending'}
+                                    </Typography>
+                                    <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
+                                      2. Approved: {req.approved_by_name ? `✓ ${req.approved_by_name}` : req.approving_authority_name ? `⏳ Awaiting ${req.approving_authority_name}` : 'Pending'}
+                                    </Typography>
                                   </TableCell>
                                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                                    {req.can_recommend && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          variant="contained"
-                                          color="warning"
-                                          startIcon={<ThumbUpAltOutlinedIcon />}
-                                          onClick={() => {
-                                            setLeaveBeingRecommended(req)
-                                            setRecommendRemarks('')
-                                          }}
-                                          sx={{ mr: 1 }}
-                                        >
-                                          Recommend
-                                        </Button>
-                                        <Button
-                                          size="small"
-                                          variant="outlined"
-                                          color="error"
-                                          onClick={() => {
-                                            setLeaveBeingRejected(req)
-                                            setRejectionReasonInput('')
-                                          }}
-                                        >
-                                          Reject
-                                        </Button>
-                                      </>
-                                    )}
-                                    {req.can_approve && (
-                                      <>
-                                        <Button
-                                          size="small"
-                                          variant="contained"
-                                          color="success"
-                                          startIcon={<CheckCircleOutlineRoundedIcon />}
-                                          onClick={() => {
-                                            setLeaveBeingApproved(req)
-                                            setApproveRemarks('')
-                                          }}
-                                          sx={{ mr: 1 }}
-                                        >
-                                          Approve
-                                        </Button>
-                                        <Button
-                                          size="small"
-                                          variant="outlined"
-                                          color="error"
-                                          onClick={() => {
-                                            setLeaveBeingRejected(req)
-                                            setRejectionReasonInput('')
-                                          }}
-                                        >
-                                          Reject
-                                        </Button>
-                                      </>
-                                    )}
                                     {req.can_cancel && (
                                       <Button
                                         size="small"
                                         variant="outlined"
-                                        color="inherit"
+                                        color="error"
                                         onClick={() => handleCancelLeave(req)}
+                                        sx={{ mr: isAdministrator ? 1 : 0 }}
                                       >
-                                        Cancel
+                                        Cancel request
+                                      </Button>
+                                    )}
+                                    {(isAdministrator || req.can_delete) && (
+                                      <Button
+                                        size="small"
+                                        variant="outlined"
+                                        color="error"
+                                        startIcon={<DeleteOutlineRoundedIcon />}
+                                        onClick={() => setLeaveBeingDeleted(req)}
+                                        title={req.status === 'approved' ? 'Delete approved leave record' : 'Delete leave request'}
+                                      >
+                                        Delete
                                       </Button>
                                     )}
                                   </TableCell>
                                 </TableRow>
                               ))}
-                            {!leaveRequests.length && (
-                              <TableRow>
-                                <TableCell colSpan={9} align="center" className="table-empty">
-                                  No leave requests found.
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </TableBody>
-                        </Table>
-                      </Box>
-                    </Box>
-                  )}
-
-                  {/* TAB 3: My Applications */}
-                  {effectiveLeaveTab === 'mine' && (
-                    <Box>
-                      <Box className="employee-table-scroll">
-                        <Table size="small" aria-label="My leave applications">
-                          <TableHead>
-                            <TableRow>
-                              <TableCell>Leave Type &amp; Duration</TableCell>
-                              <TableCell>Dates</TableCell>
-                              <TableCell>Days</TableCell>
-                              <TableCell>Reason</TableCell>
-                              <TableCell>Status</TableCell>
-                              <TableCell>Workflow Tracking</TableCell>
-                              <TableCell align="right">Actions</TableCell>
-                            </TableRow>
-                          </TableHead>
-                          <TableBody>
-                            {myLeaveList.map((req) => (
-                              <TableRow key={req.id} hover>
-                                <TableCell>
-                                  <Typography variant="body2" sx={{ fontWeight: 600 }}>{req.leave_type_label}</Typography>
-                                  <Typography variant="caption" sx={{ color: '#777' }}>
-                                    {req.duration_type === 'half' ? `Half day (${req.half_day_period_label})` : 'Full day'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                                  {req.start_date === req.end_date ? req.start_date : `${req.start_date} → ${req.end_date}`}
-                                </TableCell>
-                                <TableCell sx={{ fontWeight: 700 }}>{req.total_days}d</TableCell>
-                                <TableCell sx={{ maxWidth: 220 }}>
-                                  <Typography variant="body2" sx={{ fontSize: '0.8125rem' }}>{req.reason}</Typography>
-                                  {req.rejection_reason && (
-                                    <Typography variant="caption" sx={{ color: '#dc2626', display: 'block', mt: 0.5 }}>
-                                      Rejection note: {req.rejection_reason}
-                                    </Typography>
-                                  )}
-                                </TableCell>
-                                <TableCell>
-                                  <span className={`role-chip ${req.status === 'approved' ? 'role-admin' : req.status === 'recommended' ? 'role-manager' : req.status === 'pending' ? 'role-team_leader' : ''}`}>
-                                    {req.status_label}
-                                  </span>
-                                </TableCell>
-                                <TableCell>
-                                  <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
-                                    1. Recommended: {req.recommended_by_name ? `✓ ${req.recommended_by_name}` : req.recommending_authority_name ? `⏳ Awaiting ${req.recommending_authority_name}` : 'Pending'}
-                                  </Typography>
-                                  <Typography variant="caption" sx={{ display: 'block', color: '#555' }}>
-                                    2. Approved: {req.approved_by_name ? `✓ ${req.approved_by_name}` : req.approving_authority_name ? `⏳ Awaiting ${req.approving_authority_name}` : 'Pending'}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell align="right">
-                                  {req.can_cancel && (
-                                    <Button
-                                      size="small"
-                                      variant="outlined"
-                                      color="error"
-                                      onClick={() => handleCancelLeave(req)}
-                                    >
-                                      Cancel request
-                                    </Button>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ))}
-                            {!myLeaveList.length && (
-                              <TableRow>
-                                <TableCell colSpan={7} align="center" className="table-empty">
-                                  You have not applied for any leave yet. Click "+ Apply for leave" to submit an application.
-                                </TableCell>
-                              </TableRow>
-                            )}
-                          </TableBody>
-                        </Table>
-                      </Box>
-                    </Box>
-                  )}
-
-                  {/* TAB 4: Authority Rules (Admin Only) */}
-                  {canManageLeaves && effectiveLeaveTab === 'authorities' && isAdministrator && (() => {
-                    const globalDefaultConfig = (leaveAuthorities?.configs || []).find((c) => c.is_global_default)
-                    const officeAuthorityConfigs = (leaveAuthorities?.configs || []).filter((c) => !c.is_global_default && c.office_location_id)
-
-                    return (
-                      <Box className="authority-config-card">
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
-                          <Box>
-                            <Typography variant="h6" sx={{ fontWeight: 700 }}>
-                              Leave Approval Workflow & Office Authority Rules
-                            </Typography>
-                            <Typography variant="body2" sx={{ color: '#666', mt: 0.5 }}>
-                              Configure office-specific Recommending and Approving Authorities (e.g. Kozhikode Office) or set the Global Default fallback.
-                            </Typography>
-                          </Box>
-                          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                            <Button
-                              variant="contained"
-                              startIcon={<AddCircleOutlineRoundedIcon />}
-                              onClick={() => handleOpenAuthorityDialog(null, 'office')}
-                            >
-                              Add Office Authority Rule
-                            </Button>
-                            <Button
-                              variant="outlined"
-                              startIcon={<PublicOutlinedIcon />}
-                              onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
-                            >
-                              Configure Global Default
-                            </Button>
-                          </Box>
+                              {!myLeaveList.length && (
+                                <TableRow>
+                                  <TableCell colSpan={7} align="center" className="table-empty">
+                                    You have not applied for any leave yet. Click "+ Apply for leave" to submit an application.
+                                  </TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
                         </Box>
+                      </Box>
+                    )}
 
-                        {/* Global Default Rule Banner */}
-                        <Box sx={{ p: 2.5, mb: 3.5, border: '1px solid #dce2f3', borderRadius: 2.5, background: '#f8faff' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <PublicOutlinedIcon sx={{ color: '#4b4be6', fontSize: 20 }} />
-                              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#2d3368' }}>
-                                Global Default Authority Rule
-                              </Typography>
-                              <span style={{ fontSize: 11, background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
-                                Fallback for all offices
-                              </span>
-                            </Box>
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              startIcon={<EditOutlinedIcon />}
-                              onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
-                            >
-                              Edit Default
-                            </Button>
-                          </Box>
+                    {/* TAB 4: Authority Rules (Admin Only) */}
+                    {canManageLeaves && effectiveLeaveTab === 'authorities' && isAdministrator && (() => {
+                      const globalDefaultConfig = (leaveAuthorities?.configs || []).find((c) => c.is_global_default)
+                      const officeAuthorityConfigs = (leaveAuthorities?.configs || []).filter((c) => !c.is_global_default && c.office_location_id)
 
-                          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 2 }}>
-                            <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
-                              <span className="authority-role-pill recommender">1. Recommending Authority</span>
-                              <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
-                                {globalDefaultConfig?.recommending_authority_name || 'Not Configured (Defaults to Admin)'}
+                      return (
+                        <Box className="authority-config-card">
+                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 3 }}>
+                            <Box>
+                              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                                Leave Approval Workflow & Office Authority Rules
                               </Typography>
-                              <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
-                                Receives immediate notification upon leave submission, reviews reasons, and formally recommends the request.
+                              <Typography variant="body2" sx={{ color: '#666', mt: 0.5 }}>
+                                Configure office-specific Recommending and Approving Authorities (e.g. Kozhikode Office) or set the Global Default fallback.
                               </Typography>
                             </Box>
-                            <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
-                              <span className="authority-role-pill approver">2. Approving Authority</span>
-                              <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
-                                {globalDefaultConfig?.approving_authority_name || 'Not Configured (Defaults to Admin)'}
-                              </Typography>
-                              <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
-                                Receives notification once recommended, performs final review, and officially grants or rejects the leave.
-                              </Typography>
-                            </Box>
-                          </Box>
-                        </Box>
-
-                        {/* Office Location Authority Rules */}
-                        <Box sx={{ mb: 1 }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
-                            <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e202e', display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <LocationOnOutlinedIcon sx={{ color: '#6666ff', fontSize: 20 }} />
-                              Office-Wise Authorities ({officeAuthorityConfigs.length})
-                            </Typography>
-                          </Box>
-
-                          {officeAuthorityConfigs.length === 0 ? (
-                            <Box sx={{ p: 4, textAlign: 'center', background: '#fafbff', border: '1px dashed #c9d2ea', borderRadius: 2.5 }}>
-                              <Typography variant="body2" sx={{ color: '#666', mb: 1.5 }}>
-                                No office-specific authority rules configured yet. All offices currently follow the Global Default. Click <b>+ Add Office Authority Rule</b> to specify authorities for branch offices (e.g. Kozhikode Office).
-                              </Typography>
+                            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
                               <Button
                                 variant="contained"
-                                size="small"
                                 startIcon={<AddCircleOutlineRoundedIcon />}
                                 onClick={() => handleOpenAuthorityDialog(null, 'office')}
                               >
                                 Add Office Authority Rule
                               </Button>
+                              <Button
+                                variant="outlined"
+                                startIcon={<PublicOutlinedIcon />}
+                                onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
+                              >
+                                Configure Global Default
+                              </Button>
                             </Box>
-                          ) : (
-                            <Box className="table-wrapper">
-                              <Table className="employee-table">
-                                <TableHead>
-                                  <TableRow>
-                                    <TableCell>Office Location</TableCell>
-                                    <TableCell>1. Recommending Authority</TableCell>
-                                    <TableCell>2. Approving Authority</TableCell>
-                                    <TableCell>Last Updated</TableCell>
-                                    <TableCell align="right">Actions</TableCell>
-                                  </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                  {officeAuthorityConfigs.map((cfg) => (
-                                    <TableRow key={cfg.id} hover>
-                                      <TableCell>
-                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                          <LocationOnOutlinedIcon fontSize="small" sx={{ color: '#4b4be6' }} />
-                                          <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                                            {cfg.office_location_name}
-                                          </Typography>
-                                        </Box>
-                                      </TableCell>
-                                      <TableCell>
-                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                          {cfg.recommending_authority_name || <em>Default / Admin</em>}
-                                        </Typography>
-                                      </TableCell>
-                                      <TableCell>
-                                        <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                          {cfg.approving_authority_name || <em>Default / Admin</em>}
-                                        </Typography>
-                                      </TableCell>
-                                      <TableCell>
-                                        <Typography variant="caption" sx={{ color: '#888' }}>
-                                          {cfg.updated_at ? formatSalesDateTime(cfg.updated_at) : '—'}
-                                        </Typography>
-                                      </TableCell>
-                                      <TableCell align="right">
-                                        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-                                          <Button
-                                            size="small"
-                                            variant="outlined"
-                                            startIcon={<EditOutlinedIcon />}
-                                            onClick={() => handleOpenAuthorityDialog(cfg, 'office')}
-                                          >
-                                            Edit
-                                          </Button>
-                                          <Button
-                                            size="small"
-                                            variant="outlined"
-                                            color="error"
-                                            startIcon={<DeleteOutlineRoundedIcon />}
-                                            onClick={() => setDeletingAuthorityConfig(cfg)}
-                                          >
-                                            Delete
-                                          </Button>
-                                        </Box>
-                                      </TableCell>
+                          </Box>
+
+                          {/* Global Default Rule Banner */}
+                          <Box sx={{ p: 2.5, mb: 3.5, border: '1px solid #dce2f3', borderRadius: 2.5, background: '#f8faff' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <PublicOutlinedIcon sx={{ color: '#4b4be6', fontSize: 20 }} />
+                                <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#2d3368' }}>
+                                  Global Default Authority Rule
+                                </Typography>
+                                <span style={{ fontSize: 11, background: '#e0e7ff', color: '#3730a3', padding: '2px 8px', borderRadius: 6, fontWeight: 600 }}>
+                                  Fallback for all offices
+                                </span>
+                              </Box>
+                              <Button
+                                size="small"
+                                variant="outlined"
+                                startIcon={<EditOutlinedIcon />}
+                                onClick={() => handleOpenAuthorityDialog(globalDefaultConfig, 'global')}
+                              >
+                                Edit Default
+                              </Button>
+                            </Box>
+
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 2 }}>
+                              <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
+                                <span className="authority-role-pill recommender">1. Primary Recommender</span>
+                                <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
+                                  {globalDefaultConfig?.recommending_authority_name || 'Not Configured (Defaults to Admin)'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
+                                  Primary authority designated to review reasons and recommend leave requests.
+                                </Typography>
+                              </Box>
+                              <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
+                                <span className="authority-role-pill recommender" style={{ background: '#f0fdf4', color: '#166534', borderColor: '#bbf7d0' }}>
+                                  2. Additional Recommender
+                                </span>
+                                <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
+                                  {globalDefaultConfig?.recommending_authority_2_name || 'None / Optional'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
+                                  Second authority who can also review and recommend leave requests.
+                                </Typography>
+                              </Box>
+                              <Box sx={{ p: 2, border: '1px solid #e2e5f1', borderRadius: 2, background: '#fff' }}>
+                                <span className="authority-role-pill approver">3. Approving Authority</span>
+                                <Typography variant="body1" sx={{ fontWeight: 700, mt: 1 }}>
+                                  {globalDefaultConfig?.approving_authority_name || 'Not Configured (Defaults to Admin)'}
+                                </Typography>
+                                <Typography variant="caption" sx={{ color: '#777', display: 'block', mt: 0.5 }}>
+                                  Receives notification once recommended, performs final review, and officially grants or rejects the leave.
+                                </Typography>
+                              </Box>
+                            </Box>
+                          </Box>
+
+                          {/* Office Location Authority Rules */}
+                          <Box sx={{ mb: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5 }}>
+                              <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#1e202e', display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <LocationOnOutlinedIcon sx={{ color: '#6666ff', fontSize: 20 }} />
+                                Office-Wise Authorities ({officeAuthorityConfigs.length})
+                              </Typography>
+                            </Box>
+
+                            {officeAuthorityConfigs.length === 0 ? (
+                              <Box sx={{ p: 4, textAlign: 'center', background: '#fafbff', border: '1px dashed #c9d2ea', borderRadius: 2.5 }}>
+                                <Typography variant="body2" sx={{ color: '#666', mb: 1.5 }}>
+                                  No office-specific authority rules configured yet. All offices currently follow the Global Default. Click <b>+ Add Office Authority Rule</b> to specify authorities for branch offices (e.g. Kozhikode Office).
+                                </Typography>
+                                <Button
+                                  variant="contained"
+                                  size="small"
+                                  startIcon={<AddCircleOutlineRoundedIcon />}
+                                  onClick={() => handleOpenAuthorityDialog(null, 'office')}
+                                >
+                                  Add Office Authority Rule
+                                </Button>
+                              </Box>
+                            ) : (
+                              <Box className="table-wrapper">
+                                <Table className="employee-table">
+                                  <TableHead>
+                                    <TableRow>
+                                      <TableCell>Office Location</TableCell>
+                                      <TableCell>1. Primary Recommender</TableCell>
+                                      <TableCell>2. Additional Recommender</TableCell>
+                                      <TableCell>3. Approving Authority</TableCell>
+                                      <TableCell>Last Updated</TableCell>
+                                      <TableCell align="right">Actions</TableCell>
                                     </TableRow>
-                                  ))}
-                                </TableBody>
-                              </Table>
+                                  </TableHead>
+                                  <TableBody>
+                                    {officeAuthorityConfigs.map((cfg) => (
+                                      <TableRow key={cfg.id} hover>
+                                        <TableCell>
+                                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <LocationOnOutlinedIcon fontSize="small" sx={{ color: '#4b4be6' }} />
+                                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                                              {cfg.office_location_name}
+                                            </Typography>
+                                          </Box>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                            {cfg.recommending_authority_name || <em>Default / Admin</em>}
+                                          </Typography>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Typography variant="body2" sx={{ fontWeight: 600, color: cfg.recommending_authority_2_name ? 'inherit' : '#999' }}>
+                                            {cfg.recommending_authority_2_name || <em>None</em>}
+                                          </Typography>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                            {cfg.approving_authority_name || <em>Default / Admin</em>}
+                                          </Typography>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Typography variant="caption" sx={{ color: '#888' }}>
+                                            {cfg.updated_at ? formatSalesDateTime(cfg.updated_at) : '—'}
+                                          </Typography>
+                                        </TableCell>
+                                        <TableCell align="right">
+                                          <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
+                                            <Button
+                                              size="small"
+                                              variant="outlined"
+                                              startIcon={<EditOutlinedIcon />}
+                                              onClick={() => handleOpenAuthorityDialog(cfg, 'office')}
+                                            >
+                                              Edit
+                                            </Button>
+                                            <Button
+                                              size="small"
+                                              variant="outlined"
+                                              color="error"
+                                              startIcon={<DeleteOutlineRoundedIcon />}
+                                              onClick={() => setDeletingAuthorityConfig(cfg)}
+                                            >
+                                              Delete
+                                            </Button>
+                                          </Box>
+                                        </TableCell>
+                                      </TableRow>
+                                    ))}
+                                  </TableBody>
+                                </Table>
+                              </Box>
+                            )}
+                          </Box>
+                        </Box>
+                      )
+                    })()}
+
+                    {/* Apply Leave Dialog */}
+                    <Dialog
+                      open={applyLeaveOpen}
+                      onClose={() => setApplyLeaveOpen(false)}
+                      fullWidth
+                      maxWidth="sm"
+                    >
+                      <DialogTitle>Apply for leave</DialogTitle>
+                      <DialogContent dividers>
+                        <form id="apply-leave-form" onSubmit={handleApplyLeave}>
+                          <FormControl component="fieldset" sx={{ mb: 2, display: 'block' }}>
+                            <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
+                              Duration
+                            </FormLabel>
+                            <RadioGroup
+                              row
+                              value={applyDurationType}
+                              onChange={(e) => setApplyDurationType(e.target.value)}
+                            >
+                              <FormControlLabel value="full" control={<Radio size="small" />} label="Full Day" />
+                              <FormControlLabel value="half" control={<Radio size="small" />} label="Half Day" />
+                            </RadioGroup>
+                          </FormControl>
+
+                          {applyDurationType === 'half' ? (
+                            <>
+                              <TextField
+                                label="Leave Date"
+                                type="date"
+                                fullWidth
+                                required
+                                value={applyStartDate}
+                                onChange={(e) => {
+                                  setApplyStartDate(e.target.value)
+                                  setApplyEndDate(e.target.value)
+                                }}
+                                slotProps={{ inputLabel: { shrink: true } }}
+                                sx={{ mb: 2 }}
+                              />
+                              <FormControl component="fieldset" sx={{ mb: 2, display: 'block' }}>
+                                <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
+                                  Half Day Period
+                                </FormLabel>
+                                <RadioGroup
+                                  row
+                                  value={applyHalfDayPeriod}
+                                  onChange={(e) => setApplyHalfDayPeriod(e.target.value)}
+                                >
+                                  <FormControlLabel value="morning" control={<Radio size="small" />} label="First Half (Morning)" />
+                                  <FormControlLabel value="afternoon" control={<Radio size="small" />} label="Second Half (Afternoon)" />
+                                </RadioGroup>
+                              </FormControl>
+                            </>
+                          ) : (
+                            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mb: 2 }}>
+                              <TextField
+                                label="Start Date"
+                                type="date"
+                                fullWidth
+                                required
+                                value={applyStartDate}
+                                onChange={(e) => setApplyStartDate(e.target.value)}
+                                slotProps={{ inputLabel: { shrink: true } }}
+                              />
+                              <TextField
+                                label="End Date"
+                                type="date"
+                                fullWidth
+                                required
+                                value={applyEndDate}
+                                onChange={(e) => setApplyEndDate(e.target.value)}
+                                slotProps={{ inputLabel: { shrink: true } }}
+                              />
                             </Box>
                           )}
-                        </Box>
-                      </Box>
-                    )
-                  })()}
 
-                  {/* Apply Leave Dialog */}
-                  <Dialog
-                    open={applyLeaveOpen}
-                    onClose={() => setApplyLeaveOpen(false)}
-                    fullWidth
-                    maxWidth="sm"
-                  >
-                    <DialogTitle>Apply for leave</DialogTitle>
-                    <DialogContent dividers>
-                      <form id="apply-leave-form" onSubmit={handleApplyLeave}>
-                        <FormControl component="fieldset" sx={{ mb: 2, display: 'block' }}>
-                          <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
-                            Duration
-                          </FormLabel>
-                          <RadioGroup
-                            row
-                            value={applyDurationType}
-                            onChange={(e) => setApplyDurationType(e.target.value)}
+                          <TextField
+                            select
+                            label="Leave Type"
+                            fullWidth
+                            required
+                            value={applyLeaveType}
+                            onChange={(e) => setApplyLeaveType(e.target.value)}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ mb: 2 }}
                           >
-                            <FormControlLabel value="full" control={<Radio size="small" />} label="Full Day" />
-                            <FormControlLabel value="half" control={<Radio size="small" />} label="Half Day" />
-                          </RadioGroup>
-                        </FormControl>
+                            <MenuItem value="casual">Casual Leave (CL)</MenuItem>
+                            <MenuItem value="sick">Sick Leave (SL)</MenuItem>
+                            <MenuItem value="annual">Annual / Privilege Leave (PL)</MenuItem>
+                            <MenuItem value="emergency">Emergency Leave</MenuItem>
+                            <MenuItem value="unpaid">Loss of Pay / Unpaid</MenuItem>
+                            <MenuItem value="other">Other</MenuItem>
+                          </TextField>
 
-                        {applyDurationType === 'half' ? (
-                          <>
-                            <TextField
-                              label="Leave Date"
-                              type="date"
-                              fullWidth
-                              required
-                              value={applyStartDate}
-                              onChange={(e) => {
-                                setApplyStartDate(e.target.value)
-                                setApplyEndDate(e.target.value)
-                              }}
-                              slotProps={{ inputLabel: { shrink: true } }}
-                              sx={{ mb: 2 }}
-                            />
-                            <FormControl component="fieldset" sx={{ mb: 2, display: 'block' }}>
-                              <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
-                                Half Day Period
-                              </FormLabel>
-                              <RadioGroup
-                                row
-                                value={applyHalfDayPeriod}
-                                onChange={(e) => setApplyHalfDayPeriod(e.target.value)}
-                              >
-                                <FormControlLabel value="morning" control={<Radio size="small" />} label="First Half (Morning)" />
-                                <FormControlLabel value="afternoon" control={<Radio size="small" />} label="Second Half (Afternoon)" />
-                              </RadioGroup>
-                            </FormControl>
-                          </>
-                        ) : (
-                          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mb: 2 }}>
-                            <TextField
-                              label="Start Date"
-                              type="date"
-                              fullWidth
-                              required
-                              value={applyStartDate}
-                              onChange={(e) => setApplyStartDate(e.target.value)}
-                              slotProps={{ inputLabel: { shrink: true } }}
-                            />
-                            <TextField
-                              label="End Date"
-                              type="date"
-                              fullWidth
-                              required
-                              value={applyEndDate}
-                              onChange={(e) => setApplyEndDate(e.target.value)}
-                              slotProps={{ inputLabel: { shrink: true } }}
-                            />
+                          <TextField
+                            label="Reason for leave"
+                            fullWidth
+                            required
+                            multiline
+                            minRows={3}
+                            value={applyReason}
+                            onChange={(e) => setApplyReason(e.target.value)}
+                            placeholder="Provide the purpose or details for requesting leave…"
+                            sx={{ mb: 2 }}
+                          />
+
+                          <Box sx={{ p: 1.5, background: '#f5f7fc', borderRadius: 2, border: '1px solid #e7eaf4' }}>
+                            <Typography variant="caption" sx={{ color: '#555', display: 'block', lineHeight: 1.4 }}>
+                              <b>Workflow notice:</b> Your request will be reviewed by your designated <b>Recommending Authority</b> ({leaveAuthorities?.configs?.[0]?.recommending_authority_name || 'Admin'}) and approved by your <b>Approving Authority</b> ({leaveAuthorities?.configs?.[0]?.approving_authority_name || 'Admin'}).
+                            </Typography>
                           </Box>
-                        )}
+                        </form>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setApplyLeaveOpen(false)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button form="apply-leave-form" type="submit" variant="contained" disabled={loading}>
+                          {loading ? 'Submitting…' : 'Submit Leave Application'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
 
+                    {/* Recommend Dialog */}
+                    <Dialog
+                      open={Boolean(leaveBeingRecommended)}
+                      onClose={() => setLeaveBeingRecommended(null)}
+                      fullWidth
+                      maxWidth="sm"
+                    >
+                      <DialogTitle>Recommend leave request</DialogTitle>
+                      <DialogContent dividers>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Applicant:</b> {leaveBeingRecommended?.employee_name} ({leaveBeingRecommended?.employee_designation})
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Dates:</b> {leaveBeingRecommended?.start_date} → {leaveBeingRecommended?.end_date} ({leaveBeingRecommended?.total_days} day(s))
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 2 }}>
+                          <b>Reason:</b> {leaveBeingRecommended?.reason}
+                        </Typography>
                         <TextField
-                          select
-                          label="Leave Type"
+                          label="Recommendation remarks (optional)"
                           fullWidth
-                          required
-                          value={applyLeaveType}
-                          onChange={(e) => setApplyLeaveType(e.target.value)}
-                          slotProps={{ inputLabel: { shrink: true } }}
-                          sx={{ mb: 2 }}
-                        >
-                          <MenuItem value="casual">Casual Leave (CL)</MenuItem>
-                          <MenuItem value="sick">Sick Leave (SL)</MenuItem>
-                          <MenuItem value="annual">Annual / Privilege Leave (PL)</MenuItem>
-                          <MenuItem value="emergency">Emergency Leave</MenuItem>
-                          <MenuItem value="unpaid">Loss of Pay / Unpaid</MenuItem>
-                          <MenuItem value="other">Other</MenuItem>
-                        </TextField>
+                          multiline
+                          minRows={2}
+                          value={recommendRemarks}
+                          onChange={(e) => setRecommendRemarks(e.target.value)}
+                          placeholder="Add any note for the approving authority…"
+                        />
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setLeaveBeingRecommended(null)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button variant="contained" color="warning" onClick={handleRecommendLeave} disabled={loading}>
+                          {loading ? 'Processing…' : 'Confirm Recommendation'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
 
+                    {/* Approve Dialog */}
+                    <Dialog
+                      open={Boolean(leaveBeingApproved)}
+                      onClose={() => setLeaveBeingApproved(null)}
+                      fullWidth
+                      maxWidth="sm"
+                    >
+                      <DialogTitle>Approve leave request</DialogTitle>
+                      <DialogContent dividers>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Applicant:</b> {leaveBeingApproved?.employee_name} ({leaveBeingApproved?.employee_designation})
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Dates:</b> {leaveBeingApproved?.start_date} → {leaveBeingApproved?.end_date} ({leaveBeingApproved?.total_days} day(s))
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Reason:</b> {leaveBeingApproved?.reason}
+                        </Typography>
+                        {leaveBeingApproved?.recommendation_remarks && (
+                          <Typography variant="body2" sx={{ mb: 2, color: '#b45309' }}>
+                            <b>Recommender note:</b> {leaveBeingApproved.recommendation_remarks}
+                          </Typography>
+                        )}
                         <TextField
-                          label="Reason for leave"
+                          label="Approval remarks (optional)"
+                          fullWidth
+                          multiline
+                          minRows={2}
+                          value={approveRemarks}
+                          onChange={(e) => setApproveRemarks(e.target.value)}
+                          placeholder="Add note for the applicant…"
+                        />
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setLeaveBeingApproved(null)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button variant="contained" color="success" onClick={handleApproveLeave} disabled={loading}>
+                          {loading ? 'Approving…' : 'Grant Approval'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
+
+                    {/* Reject Dialog */}
+                    <Dialog
+                      open={Boolean(leaveBeingRejected)}
+                      onClose={() => setLeaveBeingRejected(null)}
+                      fullWidth
+                      maxWidth="sm"
+                    >
+                      <DialogTitle>Reject leave request</DialogTitle>
+                      <DialogContent dividers>
+                        <Typography variant="body2" sx={{ mb: 1 }}>
+                          <b>Applicant:</b> {leaveBeingRejected?.employee_name} ({leaveBeingRejected?.employee_designation})
+                        </Typography>
+                        <Typography variant="body2" sx={{ mb: 2 }}>
+                          <b>Dates:</b> {leaveBeingRejected?.start_date} → {leaveBeingRejected?.end_date} ({leaveBeingRejected?.total_days} day(s))
+                        </Typography>
+                        <TextField
+                          label="Reason for rejection"
                           fullWidth
                           required
                           multiline
                           minRows={3}
-                          value={applyReason}
-                          onChange={(e) => setApplyReason(e.target.value)}
-                          placeholder="Provide the purpose or details for requesting leave…"
-                          sx={{ mb: 2 }}
+                          value={rejectionReasonInput}
+                          onChange={(e) => setRejectionReasonInput(e.target.value)}
+                          placeholder="State why this leave request is rejected…"
                         />
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setLeaveBeingRejected(null)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button variant="contained" color="error" onClick={handleRejectLeave} disabled={loading}>
+                          {loading ? 'Rejecting…' : 'Confirm Rejection'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
 
-                        <Box sx={{ p: 1.5, background: '#f5f7fc', borderRadius: 2, border: '1px solid #e7eaf4' }}>
-                          <Typography variant="caption" sx={{ color: '#555', display: 'block', lineHeight: 1.4 }}>
-                            <b>Workflow notice:</b> Your request will be reviewed by your designated <b>Recommending Authority</b> ({leaveAuthorities?.configs?.[0]?.recommending_authority_name || 'Admin'}) and approved by your <b>Approving Authority</b> ({leaveAuthorities?.configs?.[0]?.approving_authority_name || 'Admin'}).
-                          </Typography>
-                        </Box>
-                      </form>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setApplyLeaveOpen(false)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button form="apply-leave-form" type="submit" variant="contained" disabled={loading}>
-                        {loading ? 'Submitting…' : 'Submit Leave Application'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-
-                  {/* Recommend Dialog */}
-                  <Dialog
-                    open={Boolean(leaveBeingRecommended)}
-                    onClose={() => setLeaveBeingRecommended(null)}
-                    fullWidth
-                    maxWidth="sm"
-                  >
-                    <DialogTitle>Recommend leave request</DialogTitle>
-                    <DialogContent dividers>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Applicant:</b> {leaveBeingRecommended?.employee_name} ({leaveBeingRecommended?.employee_designation})
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Dates:</b> {leaveBeingRecommended?.start_date} → {leaveBeingRecommended?.end_date} ({leaveBeingRecommended?.total_days} day(s))
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 2 }}>
-                        <b>Reason:</b> {leaveBeingRecommended?.reason}
-                      </Typography>
-                      <TextField
-                        label="Recommendation remarks (optional)"
-                        fullWidth
-                        multiline
-                        minRows={2}
-                        value={recommendRemarks}
-                        onChange={(e) => setRecommendRemarks(e.target.value)}
-                        placeholder="Add any note for the approving authority…"
-                      />
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setLeaveBeingRecommended(null)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button variant="contained" color="warning" onClick={handleRecommendLeave} disabled={loading}>
-                        {loading ? 'Processing…' : 'Confirm Recommendation'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-
-                  {/* Approve Dialog */}
-                  <Dialog
-                    open={Boolean(leaveBeingApproved)}
-                    onClose={() => setLeaveBeingApproved(null)}
-                    fullWidth
-                    maxWidth="sm"
-                  >
-                    <DialogTitle>Approve leave request</DialogTitle>
-                    <DialogContent dividers>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Applicant:</b> {leaveBeingApproved?.employee_name} ({leaveBeingApproved?.employee_designation})
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Dates:</b> {leaveBeingApproved?.start_date} → {leaveBeingApproved?.end_date} ({leaveBeingApproved?.total_days} day(s))
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Reason:</b> {leaveBeingApproved?.reason}
-                      </Typography>
-                      {leaveBeingApproved?.recommendation_remarks && (
-                        <Typography variant="body2" sx={{ mb: 2, color: '#b45309' }}>
-                          <b>Recommender note:</b> {leaveBeingApproved.recommendation_remarks}
-                        </Typography>
-                      )}
-                      <TextField
-                        label="Approval remarks (optional)"
-                        fullWidth
-                        multiline
-                        minRows={2}
-                        value={approveRemarks}
-                        onChange={(e) => setApproveRemarks(e.target.value)}
-                        placeholder="Add note for the applicant…"
-                      />
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setLeaveBeingApproved(null)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button variant="contained" color="success" onClick={handleApproveLeave} disabled={loading}>
-                        {loading ? 'Approving…' : 'Grant Approval'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-
-                  {/* Reject Dialog */}
-                  <Dialog
-                    open={Boolean(leaveBeingRejected)}
-                    onClose={() => setLeaveBeingRejected(null)}
-                    fullWidth
-                    maxWidth="sm"
-                  >
-                    <DialogTitle>Reject leave request</DialogTitle>
-                    <DialogContent dividers>
-                      <Typography variant="body2" sx={{ mb: 1 }}>
-                        <b>Applicant:</b> {leaveBeingRejected?.employee_name} ({leaveBeingRejected?.employee_designation})
-                      </Typography>
-                      <Typography variant="body2" sx={{ mb: 2 }}>
-                        <b>Dates:</b> {leaveBeingRejected?.start_date} → {leaveBeingRejected?.end_date} ({leaveBeingRejected?.total_days} day(s))
-                      </Typography>
-                      <TextField
-                        label="Reason for rejection"
-                        fullWidth
-                        required
-                        multiline
-                        minRows={3}
-                        value={rejectionReasonInput}
-                        onChange={(e) => setRejectionReasonInput(e.target.value)}
-                        placeholder="State why this leave request is rejected…"
-                      />
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setLeaveBeingRejected(null)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button variant="contained" color="error" onClick={handleRejectLeave} disabled={loading}>
-                        {loading ? 'Rejecting…' : 'Confirm Rejection'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-
-                  {/* Authority Configuration Dialog (Admin) */}
-                  <Dialog
-                    open={authorityConfigOpen}
-                    onClose={() => setAuthorityConfigOpen(false)}
-                    fullWidth
-                    maxWidth="sm"
-                  >
-                    <DialogTitle>
-                      {editingAuthorityConfig
-                        ? (editingAuthorityConfig.is_global_default
+                    {/* Authority Configuration Dialog (Admin) */}
+                    <Dialog
+                      open={authorityConfigOpen}
+                      onClose={() => setAuthorityConfigOpen(false)}
+                      fullWidth
+                      maxWidth="sm"
+                    >
+                      <DialogTitle>
+                        {editingAuthorityConfig
+                          ? (editingAuthorityConfig.is_global_default
                             ? 'Configure Global Default Authorities'
                             : `Configure Authorities · ${editingAuthorityConfig.office_location_name || 'Office'}`)
-                        : (selectedAuthorityScope === 'office'
+                          : (selectedAuthorityScope === 'office'
                             ? 'Add Office Authority Rule'
                             : 'Configure Global Default Authorities')}
-                    </DialogTitle>
-                    <DialogContent dividers>
-                      <form id="authority-config-form" onSubmit={handleSaveAuthorityConfig}>
-                        <Typography variant="body2" sx={{ color: '#666', mb: 2 }}>
-                          Assign staff members responsible for reviewing and authorizing employee leave requests.
-                        </Typography>
+                      </DialogTitle>
+                      <DialogContent dividers>
+                        <form id="authority-config-form" onSubmit={handleSaveAuthorityConfig}>
+                          <Typography variant="body2" sx={{ color: '#666', mb: 2 }}>
+                            Assign staff members responsible for reviewing and authorizing employee leave requests.
+                          </Typography>
 
-                        {!editingAuthorityConfig && (
-                          <FormControl component="fieldset" sx={{ mb: 2.5, display: 'block' }}>
-                            <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
-                              Rule Scope
-                            </FormLabel>
-                            <RadioGroup
-                              row
-                              value={selectedAuthorityScope}
-                              onChange={(e) => setSelectedAuthorityScope(e.target.value)}
+                          {!editingAuthorityConfig && (
+                            <FormControl component="fieldset" sx={{ mb: 2.5, display: 'block' }}>
+                              <FormLabel component="legend" sx={{ fontSize: 13, fontWeight: 700, mb: 0.5 }}>
+                                Rule Scope
+                              </FormLabel>
+                              <RadioGroup
+                                row
+                                value={selectedAuthorityScope}
+                                onChange={(e) => setSelectedAuthorityScope(e.target.value)}
+                              >
+                                <FormControlLabel value="office" control={<Radio size="small" />} label="Office-Specific Rule" />
+                                <FormControlLabel value="global" control={<Radio size="small" />} label="Global Default (All offices)" />
+                              </RadioGroup>
+                            </FormControl>
+                          )}
+
+                          {selectedAuthorityScope === 'office' && (
+                            <TextField
+                              select
+                              fullWidth
+                              required
+                              label="Office Location"
+                              value={selectedAuthorityOfficeId}
+                              onChange={(e) => setSelectedAuthorityOfficeId(e.target.value)}
+                              slotProps={{ inputLabel: { shrink: true } }}
+                              disabled={Boolean(editingAuthorityConfig)}
+                              sx={{ mb: 2.5 }}
+                              helperText={editingAuthorityConfig ? 'Office location cannot be changed for an existing rule.' : 'Select the office branch for this authority workflow (e.g. Kozhikode Office).'}
                             >
-                              <FormControlLabel value="office" control={<Radio size="small" />} label="Office-Specific Rule" />
-                              <FormControlLabel value="global" control={<Radio size="small" />} label="Global Default (All offices)" />
-                            </RadioGroup>
-                          </FormControl>
-                        )}
+                              <MenuItem value="" disabled>
+                                <em>Select an office location</em>
+                              </MenuItem>
+                              {organizationOptions.office_locations.map((loc) => (
+                                <MenuItem key={loc.id} value={loc.id}>
+                                  {loc.name}
+                                </MenuItem>
+                              ))}
+                            </TextField>
+                          )}
 
-                        {selectedAuthorityScope === 'office' && (
                           <TextField
                             select
                             fullWidth
-                            required
-                            label="Office Location"
-                            value={selectedAuthorityOfficeId}
-                            onChange={(e) => setSelectedAuthorityOfficeId(e.target.value)}
+                            label="1. Primary Recommending Authority"
+                            value={selectedRecommenderId}
+                            onChange={(e) => setSelectedRecommenderId(e.target.value)}
                             slotProps={{ inputLabel: { shrink: true } }}
-                            disabled={Boolean(editingAuthorityConfig)}
                             sx={{ mb: 2.5 }}
-                            helperText={editingAuthorityConfig ? 'Office location cannot be changed for an existing rule.' : 'Select the office branch for this authority workflow (e.g. Kozhikode Office).'}
+                            helperText="Primary staff member designated to review and recommend leaves for this office."
                           >
-                            <MenuItem value="" disabled>
-                              <em>Select an office location</em>
+                            <MenuItem value="">
+                              <em>None (Defaults to Administrator)</em>
                             </MenuItem>
-                            {organizationOptions.office_locations.map((loc) => (
-                              <MenuItem key={loc.id} value={loc.id}>
-                                {loc.name}
+                            {(leaveAuthorities?.available_authorities || []).map((auth) => (
+                              <MenuItem key={auth.id} value={auth.id}>
+                                {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
                               </MenuItem>
                             ))}
                           </TextField>
+
+                          <TextField
+                            select
+                            fullWidth
+                            label="2. Additional Recommending Authority (Optional second person)"
+                            value={selectedRecommender2Id}
+                            onChange={(e) => setSelectedRecommender2Id(e.target.value)}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ mb: 2.5 }}
+                            helperText="Additional recommending authority who can also review and recommend leave requests."
+                          >
+                            <MenuItem value="">
+                              <em>None / Not Assigned</em>
+                            </MenuItem>
+                            {(leaveAuthorities?.available_authorities || []).map((auth) => (
+                              <MenuItem key={auth.id} value={auth.id}>
+                                {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+
+                          <TextField
+                            select
+                            fullWidth
+                            label="3. Approving Authority"
+                            value={selectedApproverId}
+                            onChange={(e) => setSelectedApproverId(e.target.value)}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ mb: 1 }}
+                            helperText="Final authority designated to officially approve or reject leaves for this office."
+                          >
+                            <MenuItem value="">
+                              <em>None (Defaults to Administrator)</em>
+                            </MenuItem>
+                            {(leaveAuthorities?.available_authorities || []).map((auth) => (
+                              <MenuItem key={auth.id} value={auth.id}>
+                                {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
+                              </MenuItem>
+                            ))}
+                          </TextField>
+                        </form>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setAuthorityConfigOpen(false)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button form="authority-config-form" type="submit" variant="contained" disabled={loading}>
+                          {loading ? 'Saving…' : 'Save Authority Rule'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
+
+                    {/* Delete Office Authority Rule Confirmation Dialog */}
+                    <Dialog
+                      open={Boolean(deletingAuthorityConfig)}
+                      onClose={() => setDeletingAuthorityConfig(null)}
+                    >
+                      <DialogTitle>Remove office authority rule?</DialogTitle>
+                      <DialogContent>
+                        <Typography variant="body2">
+                          Are you sure you want to remove the authority rule for <b>{deletingAuthorityConfig?.office_location_name}</b>?
+                          Employees in this office will revert to following the Global Default authorities.
+                        </Typography>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setDeletingAuthorityConfig(null)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button
+                          variant="contained"
+                          color="error"
+                          onClick={() => handleDeleteAuthorityConfig(deletingAuthorityConfig)}
+                          disabled={loading}
+                        >
+                          {loading ? 'Deleting…' : 'Remove Rule'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
+
+                    {/* Delete Leave Request Confirmation Dialog (Admin Full Control) */}
+                    <Dialog
+                      open={Boolean(leaveBeingDeleted)}
+                      onClose={() => setLeaveBeingDeleted(null)}
+                      maxWidth="xs"
+                      fullWidth
+                    >
+                      <DialogTitle sx={{ color: '#dc2626', display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <DeleteOutlineRoundedIcon />
+                        Delete Leave Record
+                      </DialogTitle>
+                      <DialogContent dividers>
+                        <Typography variant="body2" sx={{ mb: 1.5 }}>
+                          Are you sure you want to permanently delete this leave application for <b>{leaveBeingDeleted?.employee_name}</b>?
+                        </Typography>
+                        <Box sx={{ p: 1.5, background: '#f8fafc', borderRadius: 1.5, border: '1px solid #e2e8f0', mb: 2, fontSize: '0.85rem' }}>
+                          <div><b>Dates:</b> {leaveBeingDeleted?.start_date} → {leaveBeingDeleted?.end_date} ({leaveBeingDeleted?.total_days}d)</div>
+                          <div><b>Leave Type:</b> {leaveBeingDeleted?.leave_type_label}</div>
+                          <div><b>Status:</b> <span style={{ textTransform: 'uppercase', fontWeight: 700 }}>{leaveBeingDeleted?.status_label}</span></div>
+                          {leaveBeingDeleted?.reason && <div><b>Reason:</b> {leaveBeingDeleted.reason}</div>}
+                        </Box>
+                        {leaveBeingDeleted?.status === 'approved' && (
+                          <Box sx={{ p: 1.5, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 1.5, color: '#991b1b', fontSize: '0.8125rem' }}>
+                            <b>Warning:</b> This is an <b>APPROVED</b> leave. Deleting it will permanently revoke the sanctioned days, remove it from attendance records, and clear it from the continuous matrix.
+                          </Box>
                         )}
-
-                        <TextField
-                          select
-                          fullWidth
-                          label="1. Recommending Authority"
-                          value={selectedRecommenderId}
-                          onChange={(e) => setSelectedRecommenderId(e.target.value)}
-                          slotProps={{ inputLabel: { shrink: true } }}
-                          sx={{ mb: 2.5 }}
-                          helperText="Staff member designated to review and recommend leaves for this office."
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setLeaveBeingDeleted(null)} disabled={loading}>
+                          Cancel
+                        </Button>
+                        <Button
+                          variant="contained"
+                          color="error"
+                          onClick={handleDeleteLeaveRequest}
+                          disabled={loading}
                         >
-                          <MenuItem value="">
-                            <em>None (Defaults to Administrator)</em>
-                          </MenuItem>
-                          {(leaveAuthorities?.available_authorities || []).map((auth) => (
-                            <MenuItem key={auth.id} value={auth.id}>
-                              {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
-                            </MenuItem>
-                          ))}
-                        </TextField>
+                          {loading ? 'Deleting…' : 'Delete Permanently'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
 
-                        <TextField
-                          select
-                          fullWidth
-                          label="2. Approving Authority"
-                          value={selectedApproverId}
-                          onChange={(e) => setSelectedApproverId(e.target.value)}
-                          slotProps={{ inputLabel: { shrink: true } }}
-                          sx={{ mb: 1 }}
-                          helperText="Final authority designated to officially approve or reject leaves for this office."
-                        >
-                          <MenuItem value="">
-                            <em>None (Defaults to Administrator)</em>
-                          </MenuItem>
-                          {(leaveAuthorities?.available_authorities || []).map((auth) => (
-                            <MenuItem key={auth.id} value={auth.id}>
-                              {auth.name} · {auth.designation} {[auth.department, auth.office_location].filter(Boolean).length ? `(${[auth.department, auth.office_location].filter(Boolean).join(' · ')})` : ''}
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                      </form>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setAuthorityConfigOpen(false)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button form="authority-config-form" type="submit" variant="contained" disabled={loading}>
-                        {loading ? 'Saving…' : 'Save Authority Rule'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
+                    {/* Monthly Leave Report Dialog (PDF & Excel Export) */}
+                    <Dialog
+                      open={leaveReportOpen}
+                      onClose={() => setLeaveReportOpen(false)}
+                      fullWidth
+                      maxWidth="md"
+                    >
+                      <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1, flexWrap: 'wrap', gap: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          <AssessmentOutlinedIcon sx={{ color: '#4338ca' }} />
+                          <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                            Monthly Leave &amp; Attendance Report
+                          </Typography>
+                        </Box>
+                        <Box sx={{ display: 'flex', gap: 1 }}>
+                          <Button
+                            variant="contained"
+                            color="primary"
+                            size="small"
+                            startIcon={<PictureAsPdfOutlinedIcon />}
+                            onClick={downloadLeaveReportPdf}
+                            disabled={leaveReportLoading || !leaveReportData?.records?.length}
+                          >
+                            Download PDF
+                          </Button>
+                          <Button
+                            variant="outlined"
+                            color="success"
+                            size="small"
+                            startIcon={<FileDownloadOutlinedIcon />}
+                            onClick={downloadLeaveReportExcel}
+                            disabled={leaveReportLoading || !leaveReportData?.records?.length}
+                          >
+                            Download Excel
+                          </Button>
+                        </Box>
+                      </DialogTitle>
+                      <DialogContent dividers>
+                        {/* Filter controls row */}
+                        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mb: 2.5, alignItems: 'center', p: 1.5, background: '#f8fafc', borderRadius: 2, border: '1px solid #e2e8f0' }}>
+                          <TextField
+                            select
+                            size="small"
+                            label="Month"
+                            value={leaveReportMonth}
+                            onChange={(e) => {
+                              const m = Number(e.target.value)
+                              setLeaveReportMonth(m)
+                              fetchLeaveReport(leaveReportYear, m, leaveReportOffice, leaveReportDept, leaveReportStatus)
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ minWidth: 140 }}
+                          >
+                            {[
+                              { v: 1, l: 'January' }, { v: 2, l: 'February' }, { v: 3, l: 'March' }, { v: 4, l: 'April' },
+                              { v: 5, l: 'May' }, { v: 6, l: 'June' }, { v: 7, l: 'July' }, { v: 8, l: 'August' },
+                              { v: 9, l: 'September' }, { v: 10, l: 'October' }, { v: 11, l: 'November' }, { v: 12, l: 'December' },
+                            ].map((m) => (
+                              <MenuItem key={m.v} value={m.v}>{m.l}</MenuItem>
+                            ))}
+                          </TextField>
 
-                  {/* Delete Office Authority Rule Confirmation Dialog */}
-                  <Dialog
-                    open={Boolean(deletingAuthorityConfig)}
-                    onClose={() => setDeletingAuthorityConfig(null)}
-                  >
-                    <DialogTitle>Remove office authority rule?</DialogTitle>
-                    <DialogContent>
-                      <Typography variant="body2">
-                        Are you sure you want to remove the authority rule for <b>{deletingAuthorityConfig?.office_location_name}</b>?
-                        Employees in this office will revert to following the Global Default authorities.
-                      </Typography>
-                    </DialogContent>
-                    <DialogActions>
-                      <Button onClick={() => setDeletingAuthorityConfig(null)} disabled={loading}>
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="contained"
-                        color="error"
-                        onClick={() => handleDeleteAuthorityConfig(deletingAuthorityConfig)}
-                        disabled={loading}
-                      >
-                        {loading ? 'Deleting…' : 'Remove Rule'}
-                      </Button>
-                    </DialogActions>
-                  </Dialog>
-                </Box>
+                          <TextField
+                            select
+                            size="small"
+                            label="Year"
+                            value={leaveReportYear}
+                            onChange={(e) => {
+                              const y = Number(e.target.value)
+                              setLeaveReportYear(y)
+                              fetchLeaveReport(y, leaveReportMonth, leaveReportOffice, leaveReportDept, leaveReportStatus)
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ minWidth: 110 }}
+                          >
+                            {[2024, 2025, 2026, 2027].map((y) => (
+                              <MenuItem key={y} value={y}>{y}</MenuItem>
+                            ))}
+                          </TextField>
+
+                          <TextField
+                            select
+                            size="small"
+                            label="Office"
+                            value={leaveReportOffice}
+                            onChange={(e) => {
+                              const off = e.target.value
+                              setLeaveReportOffice(off)
+                              fetchLeaveReport(leaveReportYear, leaveReportMonth, off, leaveReportDept, leaveReportStatus)
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ minWidth: 140 }}
+                          >
+                            <MenuItem value="">All Offices</MenuItem>
+                            {(organizationOptions?.office_locations || []).map((loc) => (
+                              <MenuItem key={loc.id} value={loc.id}>{loc.name}</MenuItem>
+                            ))}
+                          </TextField>
+
+                          <TextField
+                            select
+                            size="small"
+                            label="Department"
+                            value={leaveReportDept}
+                            onChange={(e) => {
+                              const dep = e.target.value
+                              setLeaveReportDept(dep)
+                              fetchLeaveReport(leaveReportYear, leaveReportMonth, leaveReportOffice, dep, leaveReportStatus)
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ minWidth: 140 }}
+                          >
+                            <MenuItem value="">All Departments</MenuItem>
+                            {(organizationOptions?.departments || []).map((dept) => (
+                              <MenuItem key={dept.id} value={dept.id}>{dept.name}</MenuItem>
+                            ))}
+                          </TextField>
+
+                          <TextField
+                            select
+                            size="small"
+                            label="Status"
+                            value={leaveReportStatus}
+                            onChange={(e) => {
+                              const st = e.target.value
+                              setLeaveReportStatus(st)
+                              fetchLeaveReport(leaveReportYear, leaveReportMonth, leaveReportOffice, leaveReportDept, st)
+                            }}
+                            slotProps={{ inputLabel: { shrink: true } }}
+                            sx={{ minWidth: 130 }}
+                          >
+                            <MenuItem value="all">All Statuses</MenuItem>
+                            <MenuItem value="approved">Approved</MenuItem>
+                            <MenuItem value="pending">Pending</MenuItem>
+                            <MenuItem value="recommended">Recommended</MenuItem>
+                            <MenuItem value="rejected">Rejected</MenuItem>
+                          </TextField>
+                        </Box>
+
+                        {/* Metric Stat Cards */}
+                        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 1.5, mb: 2.5 }}>
+                          <Box sx={{ p: 1.5, border: '1px solid #e0e7ff', background: '#f5f7ff', borderRadius: 2 }}>
+                            <Typography variant="caption" sx={{ color: '#4338ca', fontWeight: 700, textTransform: 'uppercase' }}>Total Applications</Typography>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: '#1e1b4b', mt: 0.5 }}>{leaveReportData?.summary?.total_applications || 0}</Typography>
+                          </Box>
+                          <Box sx={{ p: 1.5, border: '1px solid #dcfce7', background: '#f0fdf4', borderRadius: 2 }}>
+                            <Typography variant="caption" sx={{ color: '#15803d', fontWeight: 700, textTransform: 'uppercase' }}>Approved Days</Typography>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: '#14532d', mt: 0.5 }}>{leaveReportData?.summary?.total_days_approved || 0}d</Typography>
+                          </Box>
+                          <Box sx={{ p: 1.5, border: '1px solid #dcfce7', background: '#f0fdf4', borderRadius: 2 }}>
+                            <Typography variant="caption" sx={{ color: '#15803d', fontWeight: 700, textTransform: 'uppercase' }}>Approved Leaves</Typography>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: '#14532d', mt: 0.5 }}>{leaveReportData?.summary?.approved_count || 0}</Typography>
+                          </Box>
+                          <Box sx={{ p: 1.5, border: '1px solid #fef3c7', background: '#fffbeb', borderRadius: 2 }}>
+                            <Typography variant="caption" sx={{ color: '#b45309', fontWeight: 700, textTransform: 'uppercase' }}>Awaiting Action</Typography>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: '#78350f', mt: 0.5 }}>{leaveReportData?.summary?.pending_count || 0}</Typography>
+                          </Box>
+                          <Box sx={{ p: 1.5, border: '1px solid #fee2e2', background: '#fef2f2', borderRadius: 2 }}>
+                            <Typography variant="caption" sx={{ color: '#b91c1c', fontWeight: 700, textTransform: 'uppercase' }}>Rejected Leaves</Typography>
+                            <Typography variant="h5" sx={{ fontWeight: 800, color: '#7f1d1d', mt: 0.5 }}>{leaveReportData?.summary?.rejected_count || 0}</Typography>
+                          </Box>
+                        </Box>
+
+                        {/* Records Preview Table */}
+                        {leaveReportLoading ? (
+                          <Box sx={{ p: 4, textAlign: 'center', color: '#666' }}>Loading monthly report data…</Box>
+                        ) : !leaveReportData?.records?.length ? (
+                          <Box sx={{ p: 4, textAlign: 'center', color: '#888', background: '#fafafa', borderRadius: 2 }}>
+                            No leave applications found for the selected month and filters.
+                          </Box>
+                        ) : (
+                          <Box sx={{ maxHeight: 340, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 1.5 }}>
+                            <Table size="small" stickyHeader>
+                              <TableHead>
+                                <TableRow>
+                                  <TableCell>Employee</TableCell>
+                                  <TableCell>Dates</TableCell>
+                                  <TableCell>Days</TableCell>
+                                  <TableCell>Type</TableCell>
+                                  <TableCell>Status</TableCell>
+                                  <TableCell>Recommender(s)</TableCell>
+                                  <TableCell>Approver</TableCell>
+                                </TableRow>
+                              </TableHead>
+                              <TableBody>
+                                {leaveReportData.records.map((r) => (
+                                  <TableRow key={r.id} hover>
+                                    <TableCell>
+                                      <Typography variant="body2" sx={{ fontWeight: 700 }}>{r.employee_name}</Typography>
+                                      <Typography variant="caption" sx={{ color: '#666' }}>{[r.employee_code, r.office_location].filter(Boolean).join(' · ')}</Typography>
+                                    </TableCell>
+                                    <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                                      {r.start_date === r.end_date ? r.start_date : `${r.start_date} → ${r.end_date}`}
+                                    </TableCell>
+                                    <TableCell sx={{ fontWeight: 700 }}>{r.total_days}d</TableCell>
+                                    <TableCell>{r.leave_type_label}</TableCell>
+                                    <TableCell>
+                                      <span className={`role-chip ${r.status === 'approved' ? 'role-admin' : r.status === 'recommended' ? 'role-manager' : r.status === 'pending' ? 'role-team_leader' : ''}`}>
+                                        {r.status_label}
+                                      </span>
+                                    </TableCell>
+                                    <TableCell sx={{ fontSize: '0.75rem', color: '#555' }}>
+                                      {r.recommended_by ? `✓ ${r.recommended_by}` : (r.recommending_authorities || '—')}
+                                    </TableCell>
+                                    <TableCell sx={{ fontSize: '0.75rem', color: '#555' }}>
+                                      {r.approved_by ? `✓ ${r.approved_by}` : (r.approving_authority || '—')}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          </Box>
+                        )}
+                      </DialogContent>
+                      <DialogActions>
+                        <Button onClick={() => setLeaveReportOpen(false)}>Close</Button>
+                      </DialogActions>
+                    </Dialog>
+                  </Box>
                 )
               })()}
 
@@ -6382,375 +6980,375 @@ function App() {
                   'login-history',
                   'employee-activity',
                 ].includes(activeWorkspaceSection) && (
-                <>
-                {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && !isAccountsDepartment && (
-                <Box className="admin-summary-grid" aria-label="Employee statistics">
-                  {!isTeamLeader && (
-                    <Box className="admin-summary-card admin-all-locations-card">
-                      <span className="admin-summary-eyebrow">ALL OFFICE LOCATIONS</span>
-                      <Typography component="h2" className="admin-location-name">
-                        Total employees
-                      </Typography>
-                      <Box className="admin-all-locations-totals">
-                        <Box>
-                          <Typography component="p" className="admin-summary-number">
-                            {allLocationsEmployeeCount}
-                          </Typography>
-                          <Typography className="admin-summary-caption">
-                            {allLocationsEmployeeCount === 1 ? 'employee' : 'employees'}
-                          </Typography>
-                        </Box>
-                        <Box className="admin-all-locations-salary">
-                          <Typography className="admin-location-section-title">
-                            Total current salary
-                          </Typography>
-                          <Typography component="p" className="admin-location-salary">
-                            {formatSalary(allLocationsSalary)}
-                          </Typography>
-                        </Box>
-                      </Box>
-                    </Box>
-                  )}
-                  {visibleOfficeLocationSummaries.map((location) => (
-                    <Box
-                      className="admin-summary-card"
-                      key={location.id}
-                      sx={isTeamLeader ? { gridColumn: '1 / -1' } : undefined}
-                    >
-                      <Box className="admin-location-card-heading">
-                        <Box>
-                          <span className="admin-summary-eyebrow">OFFICE LOCATION</span>
-                          <Typography component="h2" className="admin-location-name">
-                            {location.name}
-                          </Typography>
-                        </Box>
-                        <Box className="admin-location-salary-block">
-                          <Typography className="admin-location-section-title">
-                            Current total salary
-                          </Typography>
-                          <Typography component="p" className="admin-location-salary">
-                            {formatSalary(location.totalSalary)}
-                          </Typography>
-                        </Box>
-                      </Box>
-                      <Box className="admin-location-total">
-                        <Typography component="p" className="admin-summary-number">
-                          {location.employeeCount}
-                        </Typography>
-                        <Typography className="admin-summary-caption">
-                          {location.employeeCount === 1 ? 'employee' : 'employees'}
-                        </Typography>
-                      </Box>
-                      <Typography className="admin-location-section-title">
-                        Employees by department
-                      </Typography>
-                      <Box className="admin-summary-list">
-                        {!location.departmentCounts.length && (
-                          <Typography className="admin-summary-empty">
-                            No departments configured.
-                          </Typography>
-                        )}
-                        {location.departmentCounts
-                          .filter((department) => department.count > 0)
-                          .map((department) => (
-                          <Box className="admin-summary-row" key={department.id}>
-                            <Typography>{department.name}</Typography>
-                            <span>{department.count}</span>
-                          </Box>
-                          ))}
-                        {location.unassignedDepartmentCount > 0 && (
-                          <Box className="admin-summary-row">
-                            <Typography>Not assigned</Typography>
-                            <span>{location.unassignedDepartmentCount}</span>
+                  <>
+                    {canManageEmployeeDirectory && activeWorkspaceSection === 'dashboard' && !isAccountsDepartment && (
+                      <Box className="admin-summary-grid" aria-label="Employee statistics">
+                        {!isTeamLeader && (
+                          <Box className="admin-summary-card admin-all-locations-card">
+                            <span className="admin-summary-eyebrow">ALL OFFICE LOCATIONS</span>
+                            <Typography component="h2" className="admin-location-name">
+                              Total employees
+                            </Typography>
+                            <Box className="admin-all-locations-totals">
+                              <Box>
+                                <Typography component="p" className="admin-summary-number">
+                                  {allLocationsEmployeeCount}
+                                </Typography>
+                                <Typography className="admin-summary-caption">
+                                  {allLocationsEmployeeCount === 1 ? 'employee' : 'employees'}
+                                </Typography>
+                              </Box>
+                              <Box className="admin-all-locations-salary">
+                                <Typography className="admin-location-section-title">
+                                  Total current salary
+                                </Typography>
+                                <Typography component="p" className="admin-location-salary">
+                                  {formatSalary(allLocationsSalary)}
+                                </Typography>
+                              </Box>
+                            </Box>
                           </Box>
                         )}
-                      </Box>
-                    </Box>
-                  ))}
-                  {canManageSales && (
-                    <Box className="admin-summary-card admin-all-locations-card" sx={{ mt: 1 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-                        <Box>
-                          <span className="admin-summary-eyebrow">
-                            {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName.toUpperCase()} SALES OVERVIEW` : 'SALES OVERVIEW'}
-                          </span>
-                          <Typography component="h2" className="admin-location-name">
-                            {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName} Sales & Collections` : 'Total Sales & Collections'}
-                          </Typography>
-                          <Typography className="admin-summary-caption">
-                            {salesSourceEntries.length} {salesSourceEntries.length === 1 ? 'sale entry' : 'sale entries'} recorded
-                          </Typography>
-                        </Box>
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          onClick={() => navigateWorkspace('sales')}
-                          startIcon={<ReceiptLongOutlinedIcon />}
-                        >
-                          Open sales management
-                        </Button>
-                      </Box>
-                      <Box className="sales-payment-summary-grid">
-                        {salesPeriodCards.map((card) => (
-                          <Box className="sales-payment-summary-card" key={`dashboard-${card.label}`}>
-                            <Typography component="span">{card.label}</Typography>
-                            <Typography component="strong">{formatSalary(card.amount)}</Typography>
-                            <Box className="sales-payment-location-breakdown">
-                              {card.locationAmounts.map((location) => (
-                                <Box key={location.label}>
-                                  <Typography component="span">{location.label}</Typography>
-                                  <Typography component="strong">
-                                    {formatSalary(location.amount)}
-                                  </Typography>
+                        {visibleOfficeLocationSummaries.map((location) => (
+                          <Box
+                            className="admin-summary-card"
+                            key={location.id}
+                            sx={isTeamLeader ? { gridColumn: '1 / -1' } : undefined}
+                          >
+                            <Box className="admin-location-card-heading">
+                              <Box>
+                                <span className="admin-summary-eyebrow">OFFICE LOCATION</span>
+                                <Typography component="h2" className="admin-location-name">
+                                  {location.name}
+                                </Typography>
+                              </Box>
+                              <Box className="admin-location-salary-block">
+                                <Typography className="admin-location-section-title">
+                                  Current total salary
+                                </Typography>
+                                <Typography component="p" className="admin-location-salary">
+                                  {formatSalary(location.totalSalary)}
+                                </Typography>
+                              </Box>
+                            </Box>
+                            <Box className="admin-location-total">
+                              <Typography component="p" className="admin-summary-number">
+                                {location.employeeCount}
+                              </Typography>
+                              <Typography className="admin-summary-caption">
+                                {location.employeeCount === 1 ? 'employee' : 'employees'}
+                              </Typography>
+                            </Box>
+                            <Typography className="admin-location-section-title">
+                              Employees by department
+                            </Typography>
+                            <Box className="admin-summary-list">
+                              {!location.departmentCounts.length && (
+                                <Typography className="admin-summary-empty">
+                                  No departments configured.
+                                </Typography>
+                              )}
+                              {location.departmentCounts
+                                .filter((department) => department.count > 0)
+                                .map((department) => (
+                                  <Box className="admin-summary-row" key={department.id}>
+                                    <Typography>{department.name}</Typography>
+                                    <span>{department.count}</span>
+                                  </Box>
+                                ))}
+                              {location.unassignedDepartmentCount > 0 && (
+                                <Box className="admin-summary-row">
+                                  <Typography>Not assigned</Typography>
+                                  <span>{location.unassignedDepartmentCount}</span>
+                                </Box>
+                              )}
+                            </Box>
+                          </Box>
+                        ))}
+                        {canManageSales && (
+                          <Box className="admin-summary-card admin-all-locations-card" sx={{ mt: 1 }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+                              <Box>
+                                <span className="admin-summary-eyebrow">
+                                  {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName.toUpperCase()} SALES OVERVIEW` : 'SALES OVERVIEW'}
+                                </span>
+                                <Typography component="h2" className="admin-location-name">
+                                  {isTeamLeader && teamLeaderOfficeName ? `${teamLeaderOfficeName} Sales & Collections` : 'Total Sales & Collections'}
+                                </Typography>
+                                <Typography className="admin-summary-caption">
+                                  {salesSourceEntries.length} {salesSourceEntries.length === 1 ? 'sale entry' : 'sale entries'} recorded
+                                </Typography>
+                              </Box>
+                              <Button
+                                variant="outlined"
+                                size="small"
+                                onClick={() => navigateWorkspace('sales')}
+                                startIcon={<ReceiptLongOutlinedIcon />}
+                              >
+                                Open sales management
+                              </Button>
+                            </Box>
+                            <Box className="sales-payment-summary-grid">
+                              {salesPeriodCards.map((card) => (
+                                <Box className="sales-payment-summary-card" key={`dashboard-${card.label}`}>
+                                  <Typography component="span">{card.label}</Typography>
+                                  <Typography component="strong">{formatSalary(card.amount)}</Typography>
+                                  <Box className="sales-payment-location-breakdown">
+                                    {card.locationAmounts.map((location) => (
+                                      <Box key={location.label}>
+                                        <Typography component="span">{location.label}</Typography>
+                                        <Typography component="strong">
+                                          {formatSalary(location.amount)}
+                                        </Typography>
+                                      </Box>
+                                    ))}
+                                  </Box>
                                 </Box>
                               ))}
                             </Box>
                           </Box>
-                        ))}
-                      </Box>
-                    </Box>
-                  )}
-                </Box>
-                )}
-                {(!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
-                <Box className="employee-table-card" id="employees-directory">
-                  <Box className="employee-table-heading">
-                    <Box>
-                      <span className="auth-kicker">WORKSPACE ACCOUNTS</span>
-                      <Typography component="h2">{directoryTitle}</Typography>
-                      <Typography>{directoryDescription}</Typography>
-                    </Box>
-                    <Box className="employee-table-actions">
-                      <span className="employee-total">
-                        {directoryEmployees.length} {directoryEmployees.length === 1 ? 'account' : 'accounts'}
-                      </span>
-                      {isAllEmployeesDirectory && (
-                        <>
-                          <TextField
-                            label="Office location"
-                            select
-                            InputLabelProps={{ shrink: true }}
-                            size="small"
-                            value={officeLocationFilter}
-                            onChange={(event) => setOfficeLocationFilter(event.target.value)}
-                            className="directory-filter"
-                          >
-                            <MenuItem value="" className="directory-filter-option">
-                              All locations
-                            </MenuItem>
-                            {organizationOptions.office_locations.map((option) => (
-                              <MenuItem
-                                key={option.id}
-                                value={String(option.id)}
-                                className="directory-filter-option"
-                              >
-                                {option.name}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          <TextField
-                            label="Department"
-                            select
-                            InputLabelProps={{ shrink: true }}
-                            size="small"
-                            value={departmentFilter}
-                            onChange={(event) => setDepartmentFilter(event.target.value)}
-                            className="directory-filter"
-                          >
-                            <MenuItem value="" className="directory-filter-option">
-                              All departments
-                            </MenuItem>
-                            {organizationOptions.departments.map((option) => (
-                              <MenuItem
-                                key={option.id}
-                                value={String(option.id)}
-                                className="directory-filter-option"
-                              >
-                                {option.name}
-                              </MenuItem>
-                            ))}
-                          </TextField>
-                          {isAdministrator && (
-                            <>
-                              <Button
-                                variant="outlined"
-                                onClick={() => setOrganizationOptionsOpen(true)}
-                              >
-                                Manage dropdowns
-                              </Button>
-                              <Button
-                                variant="contained"
-                                startIcon={<PersonAddAlt1OutlinedIcon />}
-                                onClick={openCreateEmployeeDialog}
-                              >
-                                Create employee
-                              </Button>
-                            </>
-                          )}
-                          {!isAdministrator && canManageAccounts && (
-                            <Button
-                              variant="contained"
-                              startIcon={<PersonAddAlt1OutlinedIcon />}
-                              onClick={openCreateEmployeeDialog}
-                            >
-                              Create employee
-                            </Button>
-                          )}
-                        </>
-                      )}
-                    </Box>
-                  </Box>
-                  <Box className="employee-table-scroll">
-                    <Table size="small" aria-label="Employee accounts">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>
-                            <Box className="directory-index-heading">
-                              <span>Index</span>
-                              <IconButton
-                                size="small"
-                                aria-label={directoryAscending
-                                  ? 'Show employees from last to first'
-                                  : 'Show employees from first to last'}
-                                title={directoryAscending
-                                  ? 'Show last to first'
-                                  : 'Show first to last'}
-                                onClick={() => setDirectoryAscending((ascending) => !ascending)}
-                              >
-                                {directoryAscending
-                                  ? <ArrowUpwardRoundedIcon fontSize="small" />
-                                  : <ArrowDownwardRoundedIcon fontSize="small" />}
-                              </IconButton>
-                            </Box>
-                          </TableCell>
-                          <TableCell>Employee</TableCell>
-                          <TableCell>Employee ID</TableCell>
-                          <TableCell>Designation</TableCell>
-                          <TableCell>Office location</TableCell>
-                          <TableCell>Department</TableCell>
-                          <TableCell>Role</TableCell>
-                          {isAdministrator && <TableCell>Created by</TableCell>}
-                          {isAdministrator && <TableCell>Created date & time</TableCell>}
-                          <TableCell align="right">Actions</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {displayedDirectoryEmployees.map((employee, index) => (
-                          <TableRow key={employee.id} hover>
-                            <TableCell>{index + 1}</TableCell>
-                            <TableCell>
-                              <Box className="table-employee">
-                                <Avatar
-                                  src={getMediaUrl(employee.profile_picture)}
-                                  className="table-avatar"
-                                >
-                                  {employee.full_name.charAt(0).toUpperCase()}
-                                </Avatar>
-                                <Box>
-                                  <Typography className="table-person-name">{employee.full_name}</Typography>
-                                  <Typography className="table-username">@{employee.username}</Typography>
-                                </Box>
-                              </Box>
-                            </TableCell>
-                            <TableCell>{employee.employee_id}</TableCell>
-                            <TableCell>{employee.designation}</TableCell>
-                            <TableCell>{employee.office_location || '—'}</TableCell>
-                            <TableCell>{employee.department || '—'}</TableCell>
-                            <TableCell>
-                              <span className={`role-chip role-${employee.role}`}>
-                                {ROLE_LABELS[employee.role] || employee.role}
-                              </span>
-                            </TableCell>
-                            {isAdministrator && (
-                              <TableCell>{employee.created_by_name || employee.created_by_username || '—'}</TableCell>
-                            )}
-                            {isAdministrator && (
-                              <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
-                                {formatSalesDateTime(employee.created_at)}
-                              </TableCell>
-                            )}
-                            <TableCell align="right">
-                              <IconButton
-                                aria-label={`View ${employee.full_name}`}
-                                title="View employee"
-                                onClick={() => setEmployeeBeingViewed(employee)}
-                                size="small"
-                              >
-                                <VisibilityOutlinedIcon fontSize="small" />
-                              </IconButton>
-                              {activeWorkspaceSection !== 'deleted' && (
-                                <>
-                                  {isAllEmployeesDirectory && (
-                                    <IconButton
-                                      aria-label={`Reset password for ${employee.full_name}`}
-                                      title="Reset password"
-                                      onClick={() => setEmployeeBeingPasswordReset(employee)}
-                                      size="small"
-                                    >
-                                      <LockResetOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                  )}
-                                  <span className="login-access-toggle">
-                                    <Switch
-                                      checked={employee.is_active}
-                                      onChange={() => handleToggleEmployeeLogin(employee)}
-                                      disabled={
-                                        loading
-                                        || employee.username === currentEmployee?.username
-                                      }
-                                      size="small"
-                                      inputProps={{
-                                        'aria-label': `${employee.is_active ? 'Disable' : 'Enable'} login for ${employee.full_name}`,
-                                      }}
-                                    />
-                                    <span>{employee.is_active ? 'Enabled' : 'Disabled'}</span>
-                                  </span>
-                                  {isAllEmployeesDirectory && (
-                                    <IconButton
-                                      aria-label={`Edit ${employee.full_name}`}
-                                      onClick={() => handleOpenEditEmployee(employee)}
-                                      size="small"
-                                    >
-                                      <EditOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                  )}
-                                  <IconButton
-                                    aria-label={`Delete ${employee.full_name}`}
-                                    onClick={() => setEmployeeBeingDeleted(employee)}
-                                    size="small"
-                                    disabled={employee.username === currentEmployee?.username}
-                                  >
-                                    <DeleteOutlineRoundedIcon fontSize="small" />
-                                  </IconButton>
-                                </>
-                              )}
-                              {activeWorkspaceSection === 'deleted' && (
-                                <Button
-                                  size="small"
-                                  startIcon={<RestoreOutlinedIcon />}
-                                  disabled={loading}
-                                  onClick={() => handleRestoreEmployee(employee)}
-                                >
-                                  Restore
-                                </Button>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {!directoryEmployees.length && (
-                          <TableRow>
-                            <TableCell colSpan={isAdministrator ? 10 : 8} align="center" className="table-empty">
-                              No {directoryTitle.toLocaleLowerCase()} found.
-                            </TableCell>
-                          </TableRow>
                         )}
-                      </TableBody>
-                    </Table>
-                  </Box>
-                </Box>
+                      </Box>
+                    )}
+                    {(!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
+                      <Box className="employee-table-card" id="employees-directory">
+                        <Box className="employee-table-heading">
+                          <Box>
+                            <span className="auth-kicker">WORKSPACE ACCOUNTS</span>
+                            <Typography component="h2">{directoryTitle}</Typography>
+                            <Typography>{directoryDescription}</Typography>
+                          </Box>
+                          <Box className="employee-table-actions">
+                            <span className="employee-total">
+                              {directoryEmployees.length} {directoryEmployees.length === 1 ? 'account' : 'accounts'}
+                            </span>
+                            {isAllEmployeesDirectory && (
+                              <>
+                                <TextField
+                                  label="Office location"
+                                  select
+                                  InputLabelProps={{ shrink: true }}
+                                  size="small"
+                                  value={officeLocationFilter}
+                                  onChange={(event) => setOfficeLocationFilter(event.target.value)}
+                                  className="directory-filter"
+                                >
+                                  <MenuItem value="" className="directory-filter-option">
+                                    All locations
+                                  </MenuItem>
+                                  {organizationOptions.office_locations.map((option) => (
+                                    <MenuItem
+                                      key={option.id}
+                                      value={String(option.id)}
+                                      className="directory-filter-option"
+                                    >
+                                      {option.name}
+                                    </MenuItem>
+                                  ))}
+                                </TextField>
+                                <TextField
+                                  label="Department"
+                                  select
+                                  InputLabelProps={{ shrink: true }}
+                                  size="small"
+                                  value={departmentFilter}
+                                  onChange={(event) => setDepartmentFilter(event.target.value)}
+                                  className="directory-filter"
+                                >
+                                  <MenuItem value="" className="directory-filter-option">
+                                    All departments
+                                  </MenuItem>
+                                  {organizationOptions.departments.map((option) => (
+                                    <MenuItem
+                                      key={option.id}
+                                      value={String(option.id)}
+                                      className="directory-filter-option"
+                                    >
+                                      {option.name}
+                                    </MenuItem>
+                                  ))}
+                                </TextField>
+                                {isAdministrator && (
+                                  <>
+                                    <Button
+                                      variant="outlined"
+                                      onClick={() => setOrganizationOptionsOpen(true)}
+                                    >
+                                      Manage dropdowns
+                                    </Button>
+                                    <Button
+                                      variant="contained"
+                                      startIcon={<PersonAddAlt1OutlinedIcon />}
+                                      onClick={openCreateEmployeeDialog}
+                                    >
+                                      Create employee
+                                    </Button>
+                                  </>
+                                )}
+                                {!isAdministrator && canManageAccounts && (
+                                  <Button
+                                    variant="contained"
+                                    startIcon={<PersonAddAlt1OutlinedIcon />}
+                                    onClick={openCreateEmployeeDialog}
+                                  >
+                                    Create employee
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </Box>
+                        </Box>
+                        <Box className="employee-table-scroll">
+                          <Table size="small" aria-label="Employee accounts">
+                            <TableHead>
+                              <TableRow>
+                                <TableCell>
+                                  <Box className="directory-index-heading">
+                                    <span>Index</span>
+                                    <IconButton
+                                      size="small"
+                                      aria-label={directoryAscending
+                                        ? 'Show employees from last to first'
+                                        : 'Show employees from first to last'}
+                                      title={directoryAscending
+                                        ? 'Show last to first'
+                                        : 'Show first to last'}
+                                      onClick={() => setDirectoryAscending((ascending) => !ascending)}
+                                    >
+                                      {directoryAscending
+                                        ? <ArrowUpwardRoundedIcon fontSize="small" />
+                                        : <ArrowDownwardRoundedIcon fontSize="small" />}
+                                    </IconButton>
+                                  </Box>
+                                </TableCell>
+                                <TableCell>Employee</TableCell>
+                                <TableCell>Employee ID</TableCell>
+                                <TableCell>Designation</TableCell>
+                                <TableCell>Office location</TableCell>
+                                <TableCell>Department</TableCell>
+                                <TableCell>Role</TableCell>
+                                {isAdministrator && <TableCell>Created by</TableCell>}
+                                {isAdministrator && <TableCell>Created date & time</TableCell>}
+                                <TableCell align="right">Actions</TableCell>
+                              </TableRow>
+                            </TableHead>
+                            <TableBody>
+                              {displayedDirectoryEmployees.map((employee, index) => (
+                                <TableRow key={employee.id} hover>
+                                  <TableCell>{index + 1}</TableCell>
+                                  <TableCell>
+                                    <Box className="table-employee">
+                                      <Avatar
+                                        src={getMediaUrl(employee.profile_picture)}
+                                        className="table-avatar"
+                                      >
+                                        {employee.full_name.charAt(0).toUpperCase()}
+                                      </Avatar>
+                                      <Box>
+                                        <Typography className="table-person-name">{employee.full_name}</Typography>
+                                        <Typography className="table-username">@{employee.username}</Typography>
+                                      </Box>
+                                    </Box>
+                                  </TableCell>
+                                  <TableCell>{employee.employee_id}</TableCell>
+                                  <TableCell>{employee.designation}</TableCell>
+                                  <TableCell>{employee.office_location || '—'}</TableCell>
+                                  <TableCell>{employee.department || '—'}</TableCell>
+                                  <TableCell>
+                                    <span className={`role-chip role-${employee.role}`}>
+                                      {ROLE_LABELS[employee.role] || employee.role}
+                                    </span>
+                                  </TableCell>
+                                  {isAdministrator && (
+                                    <TableCell>{employee.created_by_name || employee.created_by_username || '—'}</TableCell>
+                                  )}
+                                  {isAdministrator && (
+                                    <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
+                                      {formatSalesDateTime(employee.created_at)}
+                                    </TableCell>
+                                  )}
+                                  <TableCell align="right">
+                                    <IconButton
+                                      aria-label={`View ${employee.full_name}`}
+                                      title="View employee"
+                                      onClick={() => setEmployeeBeingViewed(employee)}
+                                      size="small"
+                                    >
+                                      <VisibilityOutlinedIcon fontSize="small" />
+                                    </IconButton>
+                                    {activeWorkspaceSection !== 'deleted' && (
+                                      <>
+                                        {isAllEmployeesDirectory && (
+                                          <IconButton
+                                            aria-label={`Reset password for ${employee.full_name}`}
+                                            title="Reset password"
+                                            onClick={() => setEmployeeBeingPasswordReset(employee)}
+                                            size="small"
+                                          >
+                                            <LockResetOutlinedIcon fontSize="small" />
+                                          </IconButton>
+                                        )}
+                                        <span className="login-access-toggle">
+                                          <Switch
+                                            checked={employee.is_active}
+                                            onChange={() => handleToggleEmployeeLogin(employee)}
+                                            disabled={
+                                              loading
+                                              || employee.username === currentEmployee?.username
+                                            }
+                                            size="small"
+                                            inputProps={{
+                                              'aria-label': `${employee.is_active ? 'Disable' : 'Enable'} login for ${employee.full_name}`,
+                                            }}
+                                          />
+                                          <span>{employee.is_active ? 'Enabled' : 'Disabled'}</span>
+                                        </span>
+                                        {isAllEmployeesDirectory && (
+                                          <IconButton
+                                            aria-label={`Edit ${employee.full_name}`}
+                                            onClick={() => handleOpenEditEmployee(employee)}
+                                            size="small"
+                                          >
+                                            <EditOutlinedIcon fontSize="small" />
+                                          </IconButton>
+                                        )}
+                                        <IconButton
+                                          aria-label={`Delete ${employee.full_name}`}
+                                          onClick={() => setEmployeeBeingDeleted(employee)}
+                                          size="small"
+                                          disabled={employee.username === currentEmployee?.username}
+                                        >
+                                          <DeleteOutlineRoundedIcon fontSize="small" />
+                                        </IconButton>
+                                      </>
+                                    )}
+                                    {activeWorkspaceSection === 'deleted' && (
+                                      <Button
+                                        size="small"
+                                        startIcon={<RestoreOutlinedIcon />}
+                                        disabled={loading}
+                                        onClick={() => handleRestoreEmployee(employee)}
+                                      >
+                                        Restore
+                                      </Button>
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                              {!directoryEmployees.length && (
+                                <TableRow>
+                                  <TableCell colSpan={isAdministrator ? 10 : 8} align="center" className="table-empty">
+                                    No {directoryTitle.toLocaleLowerCase()} found.
+                                  </TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
+                        </Box>
+                      </Box>
+                    )}
+                  </>
                 )}
-                </>
-              )}
             </Box>
           )}
         </Box>
@@ -7384,47 +7982,47 @@ function App() {
                   fullWidth
                 />
                 {isAdministrator && (
-                <Typography component="h3" className="edit-section-title">
-                  Identity and bank details
-                </Typography>
+                  <Typography component="h3" className="edit-section-title">
+                    Identity and bank details
+                  </Typography>
                 )}
                 {isAdministrator && (
-                <TextField
-                  name="aadhaar_number"
-                  label="Aadhaar number"
-                  defaultValue={employeeBeingEdited.aadhaar_number || ''}
-                  inputProps={{ maxLength: 12, inputMode: 'numeric' }}
-                  autoComplete="off"
-                  fullWidth
-                />
+                  <TextField
+                    name="aadhaar_number"
+                    label="Aadhaar number"
+                    defaultValue={employeeBeingEdited.aadhaar_number || ''}
+                    inputProps={{ maxLength: 12, inputMode: 'numeric' }}
+                    autoComplete="off"
+                    fullWidth
+                  />
                 )}
                 {isAdministrator && (
-                <TextField
-                  name="bank_name"
-                  label="Bank name"
-                  defaultValue={employeeBeingEdited.bank_name || ''}
-                  fullWidth
-                />
+                  <TextField
+                    name="bank_name"
+                    label="Bank name"
+                    defaultValue={employeeBeingEdited.bank_name || ''}
+                    fullWidth
+                  />
                 )}
                 {isAdministrator && (
-                <TextField
-                  name="account_number"
-                  label="Account number"
-                  defaultValue={employeeBeingEdited.account_number || ''}
-                  inputProps={{ maxLength: 34, inputMode: 'numeric' }}
-                  autoComplete="off"
-                  fullWidth
-                />
+                  <TextField
+                    name="account_number"
+                    label="Account number"
+                    defaultValue={employeeBeingEdited.account_number || ''}
+                    inputProps={{ maxLength: 34, inputMode: 'numeric' }}
+                    autoComplete="off"
+                    fullWidth
+                  />
                 )}
                 {isAdministrator && (
-                <TextField
-                  name="ifsc_code"
-                  label="IFSC code"
-                  defaultValue={employeeBeingEdited.ifsc_code || ''}
-                  inputProps={{ maxLength: 11 }}
-                  autoComplete="off"
-                  fullWidth
-                />
+                  <TextField
+                    name="ifsc_code"
+                    label="IFSC code"
+                    defaultValue={employeeBeingEdited.ifsc_code || ''}
+                    inputProps={{ maxLength: 11 }}
+                    autoComplete="off"
+                    fullWidth
+                  />
                 )}
                 <TextField
                   name="date_of_joining"

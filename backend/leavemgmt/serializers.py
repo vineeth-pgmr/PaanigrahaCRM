@@ -18,6 +18,18 @@ class LeaveAuthorityConfigSerializer(serializers.ModelSerializer):
         allow_null=True,
         default=None,
     )
+    recommending_authority_2_id = serializers.PrimaryKeyRelatedField(
+        source='recommending_authority_2',
+        queryset=EmployeeProfile.objects.filter(user__is_active=True, deleted_at__isnull=True),
+        allow_null=True,
+        required=False,
+    )
+    recommending_authority_2_name = serializers.CharField(
+        source='recommending_authority_2.full_name',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
     approving_authority_id = serializers.PrimaryKeyRelatedField(
         source='approving_authority',
         queryset=EmployeeProfile.objects.filter(user__is_active=True, deleted_at__isnull=True),
@@ -61,6 +73,8 @@ class LeaveAuthorityConfigSerializer(serializers.ModelSerializer):
             'id',
             'recommending_authority_id',
             'recommending_authority_name',
+            'recommending_authority_2_id',
+            'recommending_authority_2_name',
             'approving_authority_id',
             'approving_authority_name',
             'department_id',
@@ -106,6 +120,12 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
         allow_null=True,
         default=None,
     )
+    recommending_authority_2_name = serializers.CharField(
+        source='recommending_authority_2.full_name',
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
     recommended_by_name = serializers.SerializerMethodField()
     approving_authority_name = serializers.CharField(
         source='approving_authority.full_name',
@@ -119,6 +139,7 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
     can_recommend = serializers.SerializerMethodField()
     can_approve = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = LeaveRequest
@@ -146,6 +167,8 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             'status_label',
             'recommending_authority_id',
             'recommending_authority_name',
+            'recommending_authority_2_id',
+            'recommending_authority_2_name',
             'recommended_by_name',
             'recommended_at',
             'recommendation_remarks',
@@ -160,6 +183,7 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             'can_recommend',
             'can_approve',
             'can_cancel',
+            'can_delete',
             'created_at',
             'updated_at',
         )
@@ -224,7 +248,10 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
             return False
         if user.is_staff or user.is_superuser or (profile and profile.role == EmployeeProfile.Role.ADMIN):
             return True
-        if profile and obj.recommending_authority_id == profile.id:
+        if profile and (
+            obj.recommending_authority_id == profile.id
+            or (obj.recommending_authority_2_id and obj.recommending_authority_2_id == profile.id)
+        ):
             return True
         return False
 
@@ -249,6 +276,12 @@ class LeaveRequestSerializer(serializers.ModelSerializer):
         if profile and obj.employee_id == profile.id:
             return True
         return False
+
+    def get_can_delete(self, obj):
+        user, profile = self._get_current_user_and_profile()
+        if not user:
+            return False
+        return bool(user.is_staff or user.is_superuser or (profile and profile.role == EmployeeProfile.Role.ADMIN))
 
     def validate(self, attrs):
         duration_type = attrs.get('duration_type', LeaveRequest.DurationType.FULL_DAY)

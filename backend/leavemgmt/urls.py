@@ -9,6 +9,7 @@ from .views import (
     LeaveMatrixView,
     LeaveAuthorityConfigView,
     LeaveSummaryView,
+    LeaveReportView,
 )
 
 urlpatterns = [
@@ -22,4 +23,5 @@ urlpatterns = [
     path('leave-authorities/', LeaveAuthorityConfigView.as_view(), name='leave-authorities'),
     path('leave-authorities/<int:pk>/', LeaveAuthorityConfigView.as_view(), name='leave-authority-detail'),
     path('leave-summary/', LeaveSummaryView.as_view(), name='leave-summary'),
+    path('leave-report/', LeaveReportView.as_view(), name='leave-report'),
 ]

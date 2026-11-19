@@ -16,7 +16,15 @@ class LeaveAuthorityConfig(models.Model):
         null=True,
         blank=True,
         related_name='configured_recommending_configs',
-        help_text='Authority designated to review and recommend leave requests.',
+        help_text='Primary authority designated to review and recommend leave requests.',
+    )
+    recommending_authority_2 = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='configured_secondary_recommending_configs',
+        help_text='Additional / secondary recommending authority (optional).',
     )
     approving_authority = models.ForeignKey(
         EmployeeProfile,
@@ -53,12 +61,13 @@ class LeaveAuthorityConfig(models.Model):
 
     def __str__(self):
         rec = self.recommending_authority.full_name if self.recommending_authority else 'Unset'
+        rec2 = f", {self.recommending_authority_2.full_name}" if self.recommending_authority_2 else ""
         appr = self.approving_authority.full_name if self.approving_authority else 'Unset'
         scope = 'Global Default' if self.is_global_default else (
             f"Dept: {self.department.name if self.department else 'Any'} · "
             f"Office: {self.office_location.name if self.office_location else 'Any'}"
         )
-        return f'{scope} (Recommender: {rec}, Approver: {appr})'
+        return f'{scope} (Recommenders: {rec}{rec2}, Approver: {appr})'
 
 
 class LeaveRequest(models.Model):
@@ -129,6 +138,13 @@ class LeaveRequest(models.Model):
         null=True,
         blank=True,
         related_name='leaves_assigned_to_recommend',
+    )
+    recommending_authority_2 = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='leaves_assigned_to_secondary_recommend',
     )
     approving_authority = models.ForeignKey(
         EmployeeProfile,
