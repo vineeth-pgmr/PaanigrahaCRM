@@ -197,6 +197,17 @@ class RestoreSalesEntryView(APIView):
         return Response(SalesEntrySerializer(entry).data)
 
 
+class PermanentlyDeleteSalesEntryView(APIView):
+    permission_classes = [CanManageSales]
+
+    def delete(self, request, pk):
+        qs = SalesEntry.objects.filter(deleted_at__isnull=False)
+        qs = filter_sales_for_user(qs, request.user)
+        entry = get_object_or_404(qs, pk=pk)
+        entry.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class SendDailySalesSummaryView(APIView):
     """
     Trigger daily sales summary dispatch for Kozhikode & Vatakara offices.

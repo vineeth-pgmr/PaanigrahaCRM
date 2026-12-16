@@ -14,19 +14,19 @@ import {
   DialogTitle,
   FormControlLabel,
   IconButton,
+  InputLabel,
   InputAdornment,
   Menu,
   MenuItem,
   Paper,
   Snackbar,
-  Switch,
+  Select,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
-  TextField as MuiTextField,
   Typography,
   Popover,
   Tooltip,
@@ -39,7 +39,6 @@ import AddAPhotoOutlinedIcon from '@mui/icons-material/AddAPhotoOutlined'
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
-import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import BadgeOutlinedIcon from '@mui/icons-material/BadgeOutlined'
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
@@ -52,7 +51,6 @@ import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined'
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined'
 import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined'
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined'
-import LockResetOutlinedIcon from '@mui/icons-material/LockResetOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded'
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded'
@@ -81,269 +79,41 @@ import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined'
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined'
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined'
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
+import CakeOutlinedIcon from '@mui/icons-material/CakeOutlined'
+import TextField from './components/TextField.jsx'
+import {
+  API_URL,
+  MAX_IMAGE_SIZE,
+  ROLE_LABELS,
+  TODAY,
+} from './shared/config.js'
+import {
+  authenticatedFetch,
+  getErrorMessage,
+  getMediaUrl,
+  getStoredEmployee,
+  parseJsonResponse,
+} from './shared/api.js'
+import {
+  calculateAge,
+  calculatePlanExpiry,
+  formatSalesDate,
+  formatSalesDateTime,
+  formatSalesMonth,
+  parseSalesDate,
+} from './shared/dateUtils.js'
+import {
+  DEFAULT_SALES_VISIBLE_COLUMNS,
+  SALES_COLUMNS_CONFIG,
+} from './features/sales/constants.js'
+import SalesEntriesTable from './features/sales/SalesEntriesTable.jsx'
+import EmployeeBirthdaysTable from './features/employees/EmployeeBirthdaysTable.jsx'
+import {
+  EmployeeActivityPanel,
+  LoginHistoryPanel,
+} from './features/employees/EmployeeAuditPanels.jsx'
+import EmployeeDirectoryTable from './features/employees/EmployeeDirectoryTable.jsx'
 import './App.css'
-
-const rawApiUrl = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '')
-const API_URL = (rawApiUrl.endsWith('/api') ? rawApiUrl : `${rawApiUrl}/api`).replace(/\/+$/, '')
-const BACKEND_BASE_URL = API_URL.replace(/\/api$/, '')
-
-function getMediaUrl(url) {
-  if (!url) return undefined
-  if (url.startsWith('blob:') || url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) {
-    return url
-  }
-  const cleanUrl = url.startsWith('/') ? url : `/${url}`
-  return BACKEND_BASE_URL ? `${BACKEND_BASE_URL}${cleanUrl}` : cleanUrl
-}
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024
-const TODAY = new Date().toISOString().slice(0, 10)
-
-const PAYMENT_METHODS = [
-  { value: 'upi', label: 'UPI' },
-  { value: 'bank_transfer', label: 'Bank Transfer' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'cheque', label: 'Cheque' },
-  { value: 'other', label: 'Other' },
-]
-
-const SALES_COLUMNS_CONFIG = [
-  { key: 'sl_no', label: 'Sl. no.' },
-  { key: 'date', label: 'Date' },
-  { key: 'receipt_number', label: 'Receipt no.' },
-  { key: 'payor_name', label: 'Payor name' },
-  { key: 'client_name', label: 'Client name' },
-  { key: 'mobile_number', label: 'Mobile number' },
-  { key: 'address', label: 'Address' },
-  { key: 'office_location', label: 'Office location' },
-  { key: 'plan', label: 'Plan' },
-  { key: 'payment_method', label: 'Payment method' },
-  { key: 'plan_expiry', label: 'Plan expiry' },
-  { key: 'amount', label: 'Amount' },
-  { key: 'received', label: 'Received' },
-  { key: 'refunded', label: 'Refunded' },
-  { key: 'cre', label: 'CRE' },
-  { key: 'assigned_to', label: 'Assigned to' },
-  { key: 'created_by', label: 'Created by' },
-  { key: 'created_at', label: 'Created date & time' },
-  { key: 'payment_status', label: 'Payment status' },
-  { key: 'actions', label: 'Actions' },
-]
-
-const DEFAULT_SALES_VISIBLE_COLUMNS = {
-  sl_no: true,
-  date: true,
-  receipt_number: true,
-  payor_name: true,
-  client_name: true,
-  mobile_number: true,
-  address: true,
-  office_location: true,
-  plan: true,
-  payment_method: true,
-  plan_expiry: true,
-  amount: true,
-  received: true,
-  refunded: true,
-  cre: true,
-  assigned_to: true,
-  created_by: true,
-  created_at: true,
-  payment_status: true,
-  actions: true,
-}
-
-const formatSalesDate = (isoDate) => {
-  if (!isoDate) return ''
-  const [year, month, day] = isoDate.split('-')
-  return `${day}-${month}-${year}`
-}
-
-const formatSalesDateTime = (isoDateTime) => {
-  if (!isoDateTime) return '—'
-  const date = new Date(isoDateTime)
-  if (Number.isNaN(date.getTime())) return '—'
-  const day = String(date.getDate()).padStart(2, '0')
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const year = date.getFullYear()
-  const time = date.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  })
-  return `${day}-${month}-${year} ${time}`
-}
-const formatSalesMonth = (yearMonth) => {
-  const [year, month] = yearMonth.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  })
-}
-const parseSalesDate = (displayDate) => {
-  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(displayDate)
-  if (!match) return ''
-  const [, day, month, year] = match
-  const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)))
-  if (
-    parsed.getUTCFullYear() !== Number(year)
-    || parsed.getUTCMonth() !== Number(month) - 1
-    || parsed.getUTCDate() !== Number(day)
-  ) return ''
-  return `${year}-${month}-${day}`
-}
-const calculatePlanExpiry = (saleDate, durationMonths) => {
-  if (!saleDate || !durationMonths) return ''
-  const [year, month, day] = saleDate.split('-').map(Number)
-  const targetMonth = month - 1 + Number(durationMonths)
-  const targetYear = year + Math.floor(targetMonth / 12)
-  const monthIndex = targetMonth % 12
-  const lastDay = new Date(Date.UTC(targetYear, monthIndex + 1, 0)).getUTCDate()
-  const expiry = new Date(Date.UTC(targetYear, monthIndex, Math.min(day, lastDay)))
-  return expiry.toISOString().slice(0, 10)
-}
-const ROLE_LABELS = {
-  admin: 'Administrator',
-  manager: 'Manager',
-  team_leader: 'Team leader',
-  employee: 'Employee',
-}
-
-function TextField({
-  InputProps,
-  InputLabelProps,
-  SelectProps,
-  inputProps,
-  slotProps,
-  ...props
-}) {
-  return (
-    <MuiTextField
-      {...props}
-      slotProps={{
-        ...slotProps,
-        input: { ...InputProps, ...slotProps?.input },
-        inputLabel: { ...InputLabelProps, ...slotProps?.inputLabel },
-        htmlInput: { ...inputProps, ...slotProps?.htmlInput },
-        select: { ...SelectProps, ...slotProps?.select },
-      }}
-    />
-  )
-}
-
-function calculateAge(dateOfBirth) {
-  if (!dateOfBirth) return ''
-  const [year, month, day] = dateOfBirth.split('-').map(Number)
-  const today = new Date()
-  return today.getFullYear() - year
-    - (today.getMonth() + 1 < month
-      || (today.getMonth() + 1 === month && today.getDate() < day)
-      ? 1
-      : 0)
-}
-
-function formatSessionDateTime(value, format) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(undefined, format)
-}
-
-function getErrorMessage(payload) {
-  const format = (value) => {
-    if (typeof value === 'string') return value
-    if (Array.isArray(value)) return value.map(format).filter(Boolean).join(' ')
-    if (value && typeof value === 'object') {
-      return Object.entries(value)
-        .map(([field, message]) => {
-          const label = field === 'non_field_errors' ? '' : `${field.replaceAll('_', ' ')}: `
-          return `${label}${format(message)}`
-        })
-        .filter((message) => message.trim())
-        .join(' ')
-    }
-    return value == null ? '' : String(value)
-  }
-  return format(payload) || 'Something went wrong. Please try again.'
-}
-
-async function parseJsonResponse(response) {
-  const text = await response.text()
-  if (!text) {
-    if (!response.ok) {
-      throw new Error(`Server returned error ${response.status} with empty response. Please verify the backend server is running.`)
-    }
-    return {}
-  }
-  try {
-    return JSON.parse(text)
-  } catch {
-    if (!response.ok) {
-      throw new Error(`Server returned error ${response.status}. Please check the backend console.`)
-    }
-    throw new Error('Invalid JSON response from server.')
-  }
-}
-
-function getStoredEmployee() {
-  try {
-    return JSON.parse(sessionStorage.getItem('employeeProfile') || 'null')
-  } catch {
-    return null
-  }
-}
-
-let tokenRefreshRequest
-
-async function authenticatedFetch(url, options, { onTokenRefreshed, onSessionExpired }) {
-  const request = async (accessToken) => {
-    const headers = new Headers(options?.headers || {})
-    headers.set('Authorization', `Bearer ${accessToken}`)
-    return fetch(url, { ...options, headers })
-  }
-
-  const currentAccessToken = sessionStorage.getItem('employeeAccess')
-  if (!currentAccessToken) {
-    onSessionExpired()
-    throw new Error('Your session expired. Please sign in again.')
-  }
-
-  const response = await request(currentAccessToken)
-  if (response.status !== 401) return response
-
-  const refreshToken = sessionStorage.getItem('employeeRefresh')
-  if (!refreshToken) {
-    onSessionExpired()
-    throw new Error('Your session expired. Please sign in again.')
-  }
-
-  if (!tokenRefreshRequest) {
-    tokenRefreshRequest = fetch(`${API_URL}/auth/token/refresh/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh: refreshToken }),
-    }).then(async (refreshResponse) => {
-      const data = await refreshResponse.json()
-      if (!refreshResponse.ok || !data.access) {
-        throw new Error(getErrorMessage(data))
-      }
-      sessionStorage.setItem('employeeAccess', data.access)
-      if (data.refresh) sessionStorage.setItem('employeeRefresh', data.refresh)
-      return data.access
-    }).finally(() => {
-      tokenRefreshRequest = null
-    })
-  }
-
-  try {
-    const refreshedAccessToken = await tokenRefreshRequest
-    onTokenRefreshed(refreshedAccessToken)
-    return request(refreshedAccessToken)
-  } catch {
-    onSessionExpired()
-    throw new Error('Your session expired. Please sign in again.')
-  }
-}
 
 function App() {
   const isAdminLogin = window.location.pathname === '/pgadmin'
@@ -370,6 +140,7 @@ function App() {
   const [salesPlanBeingDeleted, setSalesPlanBeingDeleted] = useState(null)
   const [salesEntryBeingEdited, setSalesEntryBeingEdited] = useState(null)
   const [salesEntryBeingDeleted, setSalesEntryBeingDeleted] = useState(null)
+  const [salesEntryBeingPermanentlyDeleted, setSalesEntryBeingPermanentlyDeleted] = useState(null)
   const [salesSaleDate, setSalesSaleDate] = useState(formatSalesDate(TODAY))
   const [salesSelectedPlanId, setSalesSelectedPlanId] = useState('')
   const [salesPaymentStatus, setSalesPaymentStatus] = useState('paid')
@@ -433,6 +204,9 @@ function App() {
   })
   const MANAGE_PAYMENT_METHODS_OPTION = '__manage_payment_methods__'
   const salesPaymentMethods = organizationOptions.payment_methods || []
+  const defaultSalesPaymentMethod = salesPaymentMethods.find(
+    (method) => method.name.toLocaleLowerCase() === 'upi',
+  )?.name || salesPaymentMethods[0]?.name || 'UPI'
   const salesPaymentMethodFilterOptions = [
     'All payment methods',
     ...Array.from(
@@ -1456,7 +1230,7 @@ function App() {
       fetchLeaveRequests()
       fetchLeaveSummary()
     }
-    if (section === 'dashboard') {
+    if (section === 'dashboard' || section === 'birthdays') {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } else {
       document.getElementById(
@@ -2082,7 +1856,7 @@ function App() {
       setSalesCreateOpen(false)
       setSalesEntryBeingEdited(null)
       setSalesPaymentStatus('paid')
-      setSalesPaymentMethod('upi')
+      setSalesPaymentMethod(defaultSalesPaymentMethod)
       setSalesAddress('')
       setSalesAmountReceived('')
       setSalesRefundAmount('')
@@ -2104,7 +1878,7 @@ function App() {
     setSalesSaleDate(formatSalesDate(entry.date))
     setSalesSelectedPlanId(String(entry.plan_id))
     setSalesPaymentStatus(entry.payment_status)
-    setSalesPaymentMethod(entry.payment_method || 'upi')
+    setSalesPaymentMethod(entry.payment_method || defaultSalesPaymentMethod)
     setSalesAddress(entry.address || '')
     setSalesAmountReceived(String(entry.amount_received ?? ''))
     setSalesRefundAmount(String(entry.refund_amount ?? '0'))
@@ -2154,6 +1928,30 @@ function App() {
       showNotice(`Sales entry ${data.sl_no} restored.`)
     } catch (error) {
       showNotice(error.message || 'Unable to restore this sales entry.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handlePermanentlyDeleteSalesEntry = async () => {
+    if (!salesEntryBeingPermanentlyDeleted) return
+    setLoading(true)
+    try {
+      const response = await apiFetch(
+        `${API_URL}/sales/deleted/${salesEntryBeingPermanentlyDeleted.id}/`,
+        { method: 'DELETE' },
+      )
+      if (!response.ok) {
+        const data = await response.json()
+        throw new Error(getErrorMessage(data))
+      }
+      setDeletedSalesEntries((current) => current.filter(
+        (entry) => entry.id !== salesEntryBeingPermanentlyDeleted.id,
+      ))
+      showNotice(`Sales entry ${salesEntryBeingPermanentlyDeleted.sl_no} permanently deleted.`)
+      setSalesEntryBeingPermanentlyDeleted(null)
+    } catch (error) {
+      showNotice(error.message || 'Unable to permanently delete this sales entry.', 'error')
     } finally {
       setLoading(false)
     }
@@ -2775,6 +2573,48 @@ function App() {
     : activeWorkspaceSection === 'deleted'
       ? 'Deleted accounts are retained here until restored.'
       : 'Manage employee profiles, roles, and access.'
+  const birthdayEmployees = Array.from(new Map(
+    [...employees, ...disabledEmployees]
+      .filter((employee) => employee.date_of_birth)
+      .map((employee) => [employee.id, employee]),
+  ).values()).sort((left, right) => (
+    left.date_of_birth.slice(5, 10).localeCompare(right.date_of_birth.slice(5, 10))
+  ))
+  const birthdayNotifications = isAdministrator
+    ? birthdayEmployees.filter((employee) => {
+      const monthDay = employee.date_of_birth.slice(5, 10)
+      return monthDay.slice(0, 2) === TODAY.slice(5, 7) && monthDay >= TODAY.slice(5, 10)
+    })
+    : []
+  const displayedUnreadNotificationsCount = unreadNotificationsCount + birthdayNotifications.length
+  const employeeDirectoryTableProps = {
+    activeWorkspaceSection,
+    canManageAccounts,
+    currentEmployee,
+    directoryAscending,
+    directoryDescription,
+    directoryEmployees,
+    directoryTitle,
+    displayedDirectoryEmployees,
+    handleOpenEditEmployee,
+    handleRestoreEmployee,
+    handleToggleEmployeeLogin,
+    isAdministrator,
+    isAllEmployeesDirectory,
+    loading,
+    officeLocationFilter,
+    departmentFilter,
+    onCreateEmployee: openCreateEmployeeDialog,
+    onDeleteEmployee: setEmployeeBeingDeleted,
+    onManageDropdowns: () => setOrganizationOptionsOpen(true),
+    onResetPassword: setEmployeeBeingPasswordReset,
+    onSetAscending: setDirectoryAscending,
+    onViewEmployee: setEmployeeBeingViewed,
+    officeLocations: organizationOptions.office_locations,
+    departments: organizationOptions.departments,
+    setDepartmentFilter,
+    setOfficeLocationFilter,
+  }
 
   return (
     <Box className="app-shell">
@@ -2879,21 +2719,21 @@ function App() {
         )}
         {token ? (
           <Box className="navbar-actions">
-            <Tooltip title={unreadNotificationsCount > 0 ? `${unreadNotificationsCount} unread notification${unreadNotificationsCount > 1 ? 's' : ''}` : 'Notifications'}>
+            <Tooltip title={displayedUnreadNotificationsCount > 0 ? `${displayedUnreadNotificationsCount} unread notification${displayedUnreadNotificationsCount > 1 ? 's' : ''}` : 'Notifications'}>
               <IconButton
-                className={`navbar-notification-btn${unreadNotificationsCount > 0 ? ' bell-ringing' : ''}`}
+                className={`navbar-notification-btn${displayedUnreadNotificationsCount > 0 ? ' bell-ringing' : ''}`}
                 aria-label="Notifications"
                 aria-haspopup="true"
                 aria-expanded={Boolean(notificationAnchorEl)}
                 onClick={(event) => setNotificationAnchorEl(event.currentTarget)}
                 size="small"
               >
-                {unreadNotificationsCount > 0 ? (
+                {displayedUnreadNotificationsCount > 0 ? (
                   <NotificationsActiveOutlinedIcon fontSize="small" />
                 ) : (
                   <NotificationsOutlinedIcon fontSize="small" />
                 )}
-                {unreadNotificationsCount > 0 && (
+                {displayedUnreadNotificationsCount > 0 && (
                   <span className="notification-green-dot" title="New notification" />
                 )}
               </IconButton>
@@ -2911,8 +2751,8 @@ function App() {
               <Box className="notification-popover-header">
                 <Typography component="h3">
                   Notifications
-                  {unreadNotificationsCount > 0 && (
-                    <span className="unread-badge">{unreadNotificationsCount} new</span>
+                  {displayedUnreadNotificationsCount > 0 && (
+                    <span className="unread-badge">{displayedUnreadNotificationsCount} new</span>
                   )}
                 </Typography>
                 <Box sx={{ display: 'flex', gap: 0.5 }}>
@@ -2933,59 +2773,93 @@ function App() {
                 </Box>
               </Box>
               <Box className="notification-list">
-                {notifications.length === 0 ? (
+                {notifications.length === 0 && birthdayNotifications.length === 0 ? (
                   <Box className="notification-empty">
                     <NotificationsOutlinedIcon sx={{ fontSize: 36, opacity: 0.35 }} />
                     <Typography>No notifications</Typography>
                     <Typography variant="caption" sx={{ color: '#888' }}>You are all caught up!</Typography>
                   </Box>
                 ) : (
-                  notifications.map((item) => (
-                    <Box
-                      key={item.id}
-                      className={`notification-item${!item.is_read ? ' unread' : ''}`}
-                      onClick={() => {
-                        if (!item.is_read) handleMarkNotificationRead(item.id)
-                        if (item.target_url) {
-                          setNotificationAnchorEl(null)
-                          navigateWorkspace(item.target_url === 'leave-management' ? 'leaves' : item.target_url)
-                        }
-                      }}
-                    >
-                      <Box className={`notification-icon-box ${item.notification_type?.replace('_', '-')}`}>
-                        {item.notification_type === 'leave_approved' ? (
-                          <CheckCircleOutlineRoundedIcon fontSize="small" />
-                        ) : item.notification_type === 'leave_rejected' ? (
-                          <CancelOutlinedIcon fontSize="small" />
-                        ) : item.notification_type === 'leave_recommended' ? (
-                          <ThumbUpAltOutlinedIcon fontSize="small" />
-                        ) : item.notification_type === 'leave_applied' ? (
-                          <EventNoteOutlinedIcon fontSize="small" />
-                        ) : (
-                          <NotificationsOutlinedIcon fontSize="small" />
-                        )}
-                      </Box>
-                      <Box className="notification-content">
-                        <Typography className="notification-title">{item.title}</Typography>
-                        <Typography className="notification-message">{item.message}</Typography>
-                        <span className="notification-time">{item.time_ago || 'Recently'}</span>
-                      </Box>
-                      <Box className="notification-actions" onClick={(e) => e.stopPropagation()}>
-                        {!item.is_read && (
-                          <Tooltip title="Mark read">
-                            <IconButton size="small" onClick={() => handleMarkNotificationRead(item.id)}>
-                              <CheckRoundedIcon fontSize="small" />
+                  <>
+                    {birthdayNotifications.map((employee) => {
+                      const birthdayToday = employee.date_of_birth.slice(5, 10) === TODAY.slice(5, 10)
+                      const upcomingBirthday = `${TODAY.slice(0, 4)}-${employee.date_of_birth.slice(5, 10)}`
+                      return (
+                        <Box
+                          key={`birthday-${employee.id}`}
+                          className="notification-item unread"
+                          onClick={() => {
+                            setNotificationAnchorEl(null)
+                            navigateWorkspace('birthdays')
+                          }}
+                        >
+                          <Box className="notification-icon-box birthday">
+                            <CakeOutlinedIcon fontSize="small" />
+                          </Box>
+                          <Box className="notification-content">
+                            <Typography className="notification-title">
+                              {birthdayToday ? 'Birthday today' : 'Upcoming birthday'}
+                            </Typography>
+                            <Typography className="notification-message">
+                              {employee.full_name || employee.username}{' '}
+                              {birthdayToday
+                                ? 'celebrates a birthday today.'
+                                : `has a birthday on ${formatSalesDate(upcomingBirthday)}.`}
+                            </Typography>
+                            <span className="notification-time">
+                              {birthdayToday ? 'Today' : formatSalesDate(upcomingBirthday)}
+                            </span>
+                          </Box>
+                        </Box>
+                      )
+                    })}
+                    {notifications.map((item) => (
+                      <Box
+                        key={item.id}
+                        className={`notification-item${!item.is_read ? ' unread' : ''}`}
+                        onClick={() => {
+                          if (!item.is_read) handleMarkNotificationRead(item.id)
+                          if (item.target_url) {
+                            setNotificationAnchorEl(null)
+                            navigateWorkspace(item.target_url === 'leave-management' ? 'leaves' : item.target_url)
+                          }
+                        }}
+                      >
+                        <Box className={`notification-icon-box ${item.notification_type?.replace('_', '-')}`}>
+                          {item.notification_type === 'leave_approved' ? (
+                            <CheckCircleOutlineRoundedIcon fontSize="small" />
+                          ) : item.notification_type === 'leave_rejected' ? (
+                            <CancelOutlinedIcon fontSize="small" />
+                          ) : item.notification_type === 'leave_recommended' ? (
+                            <ThumbUpAltOutlinedIcon fontSize="small" />
+                          ) : item.notification_type === 'leave_applied' ? (
+                            <EventNoteOutlinedIcon fontSize="small" />
+                          ) : (
+                            <NotificationsOutlinedIcon fontSize="small" />
+                          )}
+                        </Box>
+                        <Box className="notification-content">
+                          <Typography className="notification-title">{item.title}</Typography>
+                          <Typography className="notification-message">{item.message}</Typography>
+                          <span className="notification-time">{item.time_ago || 'Recently'}</span>
+                        </Box>
+                        <Box className="notification-actions" onClick={(e) => e.stopPropagation()}>
+                          {!item.is_read && (
+                            <Tooltip title="Mark read">
+                              <IconButton size="small" onClick={() => handleMarkNotificationRead(item.id)}>
+                                <CheckRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          <Tooltip title="Clear">
+                            <IconButton size="small" onClick={() => handleClearNotification(item.id)}>
+                              <CloseRoundedIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                        )}
-                        <Tooltip title="Clear">
-                          <IconButton size="small" onClick={() => handleClearNotification(item.id)}>
-                            <CloseRoundedIcon fontSize="small" />
-                          </IconButton>
-                        </Tooltip>
+                        </Box>
                       </Box>
-                    </Box>
-                  ))
+                    ))}
+                  </>
                 )}
               </Box>
             </Popover>
@@ -3163,6 +3037,16 @@ function App() {
                   All employees
                   <span className="sidebar-count">{employees.length}</span>
                 </Button>
+                {isAdministrator && (
+                  <Button
+                    className={`sidebar-nav-item${activeWorkspaceSection === 'birthdays' ? ' active' : ''}`}
+                    onClick={() => navigateWorkspace('birthdays')}
+                    startIcon={<CakeOutlinedIcon />}
+                  >
+                    Birthdays
+                    <span className="sidebar-count">{birthdayEmployees.length}</span>
+                  </Button>
+                )}
                 <Button
                   className={`sidebar-nav-item${activeWorkspaceSection === 'disabled' ? ' active' : ''}`}
                   onClick={() => navigateWorkspace('disabled')}
@@ -3221,6 +3105,7 @@ function App() {
                 'refunds',
                 'sales-deleted',
                 'leaves',
+                'birthdays',
               ].includes(activeWorkspaceSection) && (
                   <Box className={`management-intro${isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? ' accounts-management-intro' : ''}`} id="dashboard">
                     <Box className={isAccountsDepartment && activeWorkspaceSection === 'dashboard' ? 'accounts-intro-left' : undefined}>
@@ -4041,7 +3926,7 @@ function App() {
                                 : 'Record client plans, payments, and the assigned CRE.'}
                         </Typography>
                       </Box>
-                      <Box className="employee-table-actions">
+                      <Box className="employee-table-actions sales-list-toolbar">
                         <span className="employee-total">
                           {displayedSalesEntries.length}
                           {' '}
@@ -4259,7 +4144,7 @@ function App() {
                               setSalesSaleDate(formatSalesDate(TODAY))
                               setSalesSelectedPlanId('')
                               setSalesPaymentStatus('paid')
-                              setSalesPaymentMethod('upi')
+                              setSalesPaymentMethod(defaultSalesPaymentMethod)
                               setSalesAddress('')
                               setSalesAmountReceived('')
                               setSalesRefundAmount('')
@@ -4378,189 +4263,27 @@ function App() {
                         ))}
                       </Box>
                     )}
-                    <Box className="employee-table-scroll">
-                      <Table size="small" className="employee-table">
-                        <TableHead>
-                          <TableRow>
-                            {salesVisibleColumns.sl_no && <TableCell>Sl. no.</TableCell>}
-                            {salesVisibleColumns.date && <TableCell>Date</TableCell>}
-                            {salesVisibleColumns.receipt_number && <TableCell>Receipt no.</TableCell>}
-                            {salesVisibleColumns.payor_name && <TableCell>Payor name</TableCell>}
-                            {salesVisibleColumns.client_name && <TableCell>Client name</TableCell>}
-                            {salesVisibleColumns.mobile_number && <TableCell>Mobile number</TableCell>}
-                            {salesVisibleColumns.address && <TableCell>Address</TableCell>}
-                            {salesVisibleColumns.office_location && <TableCell>Office location</TableCell>}
-                            {salesVisibleColumns.plan && <TableCell>Plan</TableCell>}
-                            {salesVisibleColumns.payment_method && <TableCell>Payment method</TableCell>}
-                            {salesVisibleColumns.plan_expiry && <TableCell>Plan expiry</TableCell>}
-                            {salesVisibleColumns.amount && <TableCell>Amount</TableCell>}
-                            {salesVisibleColumns.received && <TableCell>Received</TableCell>}
-                            {salesVisibleColumns.refunded && <TableCell>Refunded</TableCell>}
-                            {salesVisibleColumns.cre && <TableCell>CRE</TableCell>}
-                            {salesVisibleColumns.assigned_to && <TableCell>Assigned to</TableCell>}
-                            {salesVisibleColumns.created_by && <TableCell>Created by</TableCell>}
-                            {salesVisibleColumns.created_at && <TableCell>Created date & time</TableCell>}
-                            {salesVisibleColumns.payment_status && <TableCell>Payment status</TableCell>}
-                            {salesVisibleColumns.actions && <TableCell>Actions</TableCell>}
-                          </TableRow>
-                        </TableHead>
-                        <TableBody>
-                          {displayedSalesEntries.map((entry) => (
-                            <TableRow key={entry.id} hover>
-                              {salesVisibleColumns.sl_no && <TableCell>{entry.sl_no}</TableCell>}
-                              {salesVisibleColumns.date && <TableCell>{formatSalesDate(entry.date)}</TableCell>}
-                              {salesVisibleColumns.receipt_number && <TableCell>{entry.receipt_number}</TableCell>}
-                              {salesVisibleColumns.payor_name && <TableCell>{entry.payor_name}</TableCell>}
-                              {salesVisibleColumns.client_name && <TableCell>{entry.client_name}</TableCell>}
-                              {salesVisibleColumns.mobile_number && <TableCell>{entry.mobile_number}</TableCell>}
-                              {salesVisibleColumns.address && (
-                                <TableCell
-                                  sx={{
-                                    maxWidth: 180,
-                                    whiteSpace: 'nowrap',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                  }}
-                                  title={entry.address || ''}
-                                >
-                                  {entry.address || '—'}
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.office_location && (
-                                <TableCell>{entry.office_location || '—'}</TableCell>
-                              )}
-                              {salesVisibleColumns.plan && <TableCell>{entry.plan_name}</TableCell>}
-                              {salesVisibleColumns.payment_method && (
-                                <TableCell>
-                                  <span className={`sales-payment-method-badge sales-pm-${entry.payment_method || 'upi'}`}>
-                                    {entry.payment_method_display || (PAYMENT_METHODS.find((pm) => pm.value === entry.payment_method)?.label || entry.payment_method || 'UPI')}
-                                  </span>
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.plan_expiry && (
-                                <TableCell>{formatSalesDate(entry.plan_expiry_date)}</TableCell>
-                              )}
-                              {salesVisibleColumns.amount && (
-                                <TableCell>{formatSalary(Number(entry.amount))}</TableCell>
-                              )}
-                              {salesVisibleColumns.received && (
-                                <TableCell>{formatSalary(Number(entry.amount_received || 0))}</TableCell>
-                              )}
-                              {salesVisibleColumns.refunded && (
-                                <TableCell>{formatSalary(Number(entry.refund_amount || 0))}</TableCell>
-                              )}
-                              {salesVisibleColumns.cre && (
-                                <TableCell>
-                                  {entry.cre_name} · {entry.cre_employee_id}
-                                  {entry.cre_username && (
-                                    <Typography
-                                      component="span"
-                                      sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
-                                    >
-                                      @{entry.cre_username}
-                                    </Typography>
-                                  )}
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.assigned_to && (
-                                <TableCell>
-                                  {entry.assigned_to_name ? (
-                                    <>
-                                      {entry.assigned_to_name} · {entry.assigned_to_employee_id}
-                                      {entry.assigned_to_username && (
-                                        <Typography
-                                          component="span"
-                                          sx={{ display: 'block', fontSize: '0.75rem', opacity: 0.72 }}
-                                        >
-                                          @{entry.assigned_to_username}
-                                        </Typography>
-                                      )}
-                                    </>
-                                  ) : '—'}
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.created_by && (
-                                <TableCell>
-                                  {entry.created_by_name || entry.created_by_username || '—'}
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.created_at && (
-                                <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
-                                  {formatSalesDateTime(entry.created_at)}
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.payment_status && (
-                                <TableCell>
-                                  <span className={`sales-payment-status sales-payment-status-${entry.payment_status}`}>
-                                    {entry.payment_status.charAt(0).toUpperCase()
-                                      + entry.payment_status.slice(1)}
-                                  </span>
-                                </TableCell>
-                              )}
-                              {salesVisibleColumns.actions && (
-                                <TableCell>
-                                  {activeWorkspaceSection === 'sales-deleted' ? (
-                                    <IconButton
-                                      aria-label={`Restore sales entry ${entry.sl_no}`}
-                                      onClick={() => handleRestoreSalesEntry(entry)}
-                                      size="small"
-                                      color="primary"
-                                      disabled={loading}
-                                    >
-                                      <RestoreOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                  ) : (
-                                    <>
-                                      <IconButton
-                                        aria-label={`Edit sales entry ${entry.sl_no}`}
-                                        onClick={() => openEditSalesEntry(entry)}
-                                        size="small"
-                                      >
-                                        <EditOutlinedIcon fontSize="small" />
-                                      </IconButton>
-                                      <IconButton
-                                        aria-label={`Delete sales entry ${entry.sl_no}`}
-                                        onClick={() => setSalesEntryBeingDeleted(entry)}
-                                        size="small"
-                                        color="error"
-                                      >
-                                        <DeleteOutlineRoundedIcon fontSize="small" />
-                                      </IconButton>
-                                    </>
-                                  )}
-                                </TableCell>
-                              )}
-                            </TableRow>
-                          ))}
-                          {!salesLoading && !displayedSalesEntries.length && (
-                            <TableRow>
-                              <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
-                                {activeWorkspaceSection === 'refunds'
-                                  ? 'No refunds have been recorded.'
-                                  : activeWorkspaceSection === 'partial-payments'
-                                    ? 'No partial payments have been recorded.'
-                                    : activeWorkspaceSection === 'sales-deleted'
-                                      ? 'No sales entries have been deleted.'
-                                      : 'No sales entries have been added yet.'}
-                              </TableCell>
-                            </TableRow>
-                          )}
-                          {salesLoading && !displayedSalesEntries.length && (
-                            <TableRow>
-                              <TableCell colSpan={Object.values(salesVisibleColumns).filter(Boolean).length || 1} align="center" className="table-empty">
-                                Loading sales entries…
-                              </TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
+                    <Box className="employee-table-scroll sales-table-scroll">
+                      <SalesEntriesTable
+                        activeWorkspaceSection={activeWorkspaceSection}
+                        displayedSalesEntries={displayedSalesEntries}
+                        loading={loading}
+                        salesLoading={salesLoading}
+                        salesVisibleColumns={salesVisibleColumns}
+                        formatSalary={formatSalary}
+                        onDelete={setSalesEntryBeingDeleted}
+                        onEdit={openEditSalesEntry}
+                        onPermanentDelete={setSalesEntryBeingPermanentlyDeleted}
+                        onRestore={handleRestoreSalesEntry}
+                      />
                     </Box>
                     <Dialog
                       open={salesCreateOpen}
+                      className="sales-entry-dialog"
                       onClose={() => {
                         setSalesCreateOpen(false)
                         setSalesEntryBeingEdited(null)
-                        setSalesPaymentMethod('upi')
+                        setSalesPaymentMethod(defaultSalesPaymentMethod)
                         setSalesAddress('')
                       }}
                       fullWidth
@@ -4832,37 +4555,51 @@ function App() {
                               <MenuItem value="refund">Refund</MenuItem>
                             </TextField>
                             <Box className="inventory-item-type-field">
-                              <TextField
-                                size="small"
-                                name="payment_method"
-                                label="Payment method"
-                                select
-                                required
-                                fullWidth
-                                value={salesPaymentMethod}
-                                onChange={(event) => {
-                                  if (event.target.value === '__manage_payment_methods__') {
-                                    setPaymentMethodDialogOpen(true)
-                                    return
-                                  }
-                                  setSalesPaymentMethod(event.target.value)
-                                }}
-                                slotProps={{ inputLabel: { shrink: true } }}
-                              >
-                                {!salesPaymentMethods.length && (
-                                  <MenuItem value="" disabled>No payment methods configured</MenuItem>
-                                )}
-                                {salesPaymentMethods.map((pm) => (
-                                  <MenuItem key={pm.id} value={pm.name}>
-                                    {pm.name}
-                                  </MenuItem>
-                                ))}
-                                {isAdministrator && (
-                                  <MenuItem value="__manage_payment_methods__" sx={{ color: 'primary.main', fontWeight: 600 }}>
-                                    + Add new / Manage payment methods…
-                                  </MenuItem>
-                                )}
-                              </TextField>
+                              <FormControl fullWidth required size="small">
+                                <InputLabel id="sales-payment-method-label">
+                                  Payment method
+                                </InputLabel>
+                                <Select
+                                  id="sales-payment-method"
+                                  labelId="sales-payment-method-label"
+                                  name="payment_method"
+                                  label="Payment method"
+                                  value={salesPaymentMethod}
+                                  onChange={(event) => {
+                                    if (event.target.value === MANAGE_PAYMENT_METHODS_OPTION) {
+                                      setPaymentMethodDialogOpen(true)
+                                      return
+                                    }
+                                    setSalesPaymentMethod(event.target.value)
+                                  }}
+                                >
+                                  {!salesPaymentMethods.length && (
+                                    <MenuItem value="" disabled>
+                                      No payment methods configured
+                                    </MenuItem>
+                                  )}
+                                  {salesPaymentMethods.map((pm) => (
+                                    <MenuItem key={pm.id} value={pm.name}>
+                                      {pm.name}
+                                    </MenuItem>
+                                  ))}
+                                  {salesPaymentMethod && !salesPaymentMethods.some(
+                                    (method) => method.name === salesPaymentMethod,
+                                  ) && (
+                                    <MenuItem value={salesPaymentMethod}>
+                                      {salesPaymentMethod}
+                                    </MenuItem>
+                                  )}
+                                  {isAdministrator && (
+                                    <MenuItem
+                                      value={MANAGE_PAYMENT_METHODS_OPTION}
+                                      sx={{ color: 'primary.main', fontWeight: 600 }}
+                                    >
+                                      + Add new / Manage payment methods…
+                                    </MenuItem>
+                                  )}
+                                </Select>
+                              </FormControl>
                               {isAdministrator && (
                                 <Button
                                   size="small"
@@ -4913,7 +4650,7 @@ function App() {
                               setSalesSelectedPlanId('')
                               setSalesSaleDate(formatSalesDate(TODAY))
                               setSalesPaymentStatus('paid')
-                              setSalesPaymentMethod('upi')
+                              setSalesPaymentMethod(defaultSalesPaymentMethod)
                               setSalesAddress('')
                               setSalesAmountReceived('')
                               setSalesRefundAmount('')
@@ -4938,13 +4675,12 @@ function App() {
                       aria-labelledby="sales-entry-delete-title"
                     >
                       <DialogTitle id="sales-entry-delete-title">
-                        Delete sales entry?
+                        Move sales entry to deleted items?
                       </DialogTitle>
                       <DialogContent>
                         <Typography>
-                          This will permanently delete sales entry
-                          {' '}
-                          {salesEntryBeingDeleted?.sl_no}.
+                          Sales entry {salesEntryBeingDeleted?.sl_no} will be moved to deleted
+                          entries, where it can be restored later.
                         </Typography>
                       </DialogContent>
                       <DialogActions>
@@ -4962,7 +4698,40 @@ function App() {
                         >
                           {loading
                             ? <CircularProgress size={21} color="inherit" />
-                            : 'Delete entry'}
+                            : 'Move to deleted'}
+                        </Button>
+                      </DialogActions>
+                    </Dialog>
+                    <Dialog
+                      open={Boolean(salesEntryBeingPermanentlyDeleted)}
+                      onClose={() => setSalesEntryBeingPermanentlyDeleted(null)}
+                      aria-labelledby="sales-entry-permanent-delete-title"
+                    >
+                      <DialogTitle id="sales-entry-permanent-delete-title">
+                        Permanently delete sales entry?
+                      </DialogTitle>
+                      <DialogContent>
+                        <Typography>
+                          Sales entry {salesEntryBeingPermanentlyDeleted?.sl_no} will be deleted
+                          permanently and cannot be restored.
+                        </Typography>
+                      </DialogContent>
+                      <DialogActions>
+                        <Button
+                          onClick={() => setSalesEntryBeingPermanentlyDeleted(null)}
+                          disabled={loading}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          color="error"
+                          variant="contained"
+                          onClick={handlePermanentlyDeleteSalesEntry}
+                          disabled={loading}
+                        >
+                          {loading
+                            ? <CircularProgress size={21} color="inherit" />
+                            : 'Delete permanently'}
                         </Button>
                       </DialogActions>
                     </Dialog>
@@ -5251,225 +5020,27 @@ function App() {
                 )}
 
               {isAdministrator && activeWorkspaceSection === 'login-history' && (
-                <Box className="employee-table-card login-history-card" id="login-history">
-                  <Box className="employee-table-heading">
-                    <Box>
-                      <span className="auth-kicker">ACCOUNT ACTIVITY</span>
-                      <Typography component="h2">Employee login history</Typography>
-                      <Typography>
-                        Login and logout dates and times. Filter the table by login date.
-                      </Typography>
-                    </Box>
-                    <Box className="employee-table-actions login-history-filters">
-                      <span className="employee-total">
-                        {loginHistory.length} {loginHistory.length === 1 ? 'session' : 'sessions'}
-                      </span>
-                      <TextField
-                        label="From date"
-                        type="date"
-                        size="small"
-                        value={loginHistoryFromDate}
-                        onChange={(event) => {
-                          setLoginHistoryLoading(true)
-                          setLoginHistoryFromDate(event.target.value)
-                        }}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                      <TextField
-                        label="To date"
-                        type="date"
-                        size="small"
-                        value={loginHistoryToDate}
-                        onChange={(event) => {
-                          setLoginHistoryLoading(true)
-                          setLoginHistoryToDate(event.target.value)
-                        }}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                      <Button
-                        variant="outlined"
-                        onClick={() => {
-                          setLoginHistoryLoading(true)
-                          setLoginHistoryFromDate('')
-                          setLoginHistoryToDate('')
-                        }}
-                        disabled={!loginHistoryFromDate && !loginHistoryToDate}
-                      >
-                        Clear dates
-                      </Button>
-                    </Box>
-                  </Box>
-                  <Box className="employee-table-scroll">
-                    <Table size="small" aria-label="Employee login history">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Employee</TableCell>
-                          <TableCell>Employee ID</TableCell>
-                          <TableCell>Username</TableCell>
-                          <TableCell>Role</TableCell>
-                          <TableCell>Login date</TableCell>
-                          <TableCell>Login time</TableCell>
-                          <TableCell>Logout date</TableCell>
-                          <TableCell>Logout time</TableCell>
-                          <TableCell>Session</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {loginHistory.map((session) => (
-                          <TableRow key={session.id} hover>
-                            <TableCell>
-                              <Box>
-                                <Typography className="table-person-name">
-                                  {session.employee_name}
-                                </Typography>
-                                <Typography className="table-username">
-                                  @{session.username}
-                                </Typography>
-                              </Box>
-                            </TableCell>
-                            <TableCell>{session.employee_id}</TableCell>
-                            <TableCell>{session.username}</TableCell>
-                            <TableCell>{session.role}</TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(session.login_at, { dateStyle: 'medium' })}
-                            </TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(session.login_at, { timeStyle: 'medium' })}
-                            </TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(session.logout_at, { dateStyle: 'medium' })}
-                            </TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(session.logout_at, { timeStyle: 'medium' })}
-                            </TableCell>
-                            <TableCell>
-                              <span className={`role-chip${session.is_active ? ' role-team_leader' : ''}`}>
-                                {session.is_active ? 'Active' : 'Ended'}
-                              </span>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {!loginHistoryLoading && !loginHistory.length && (
-                          <TableRow>
-                            <TableCell colSpan={9} align="center" className="table-empty">
-                              No login sessions found for the selected date range.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                        {loginHistoryLoading && (
-                          <TableRow>
-                            <TableCell colSpan={9} align="center" className="table-empty">
-                              Loading login history…
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </Box>
-                </Box>
+                <LoginHistoryPanel
+                  loginHistory={loginHistory}
+                  loginHistoryFromDate={loginHistoryFromDate}
+                  loginHistoryToDate={loginHistoryToDate}
+                  loginHistoryLoading={loginHistoryLoading}
+                  setLoginHistoryFromDate={setLoginHistoryFromDate}
+                  setLoginHistoryToDate={setLoginHistoryToDate}
+                  setLoginHistoryLoading={setLoginHistoryLoading}
+                />
               )}
 
               {isAdministrator && activeWorkspaceSection === 'employee-activity' && (
-                <Box className="employee-table-card login-history-card" id="employee-activity">
-                  <Box className="employee-table-heading">
-                    <Box>
-                      <span className="auth-kicker">ADMIN ACTIVITY LOG</span>
-                      <Typography component="h2">Employee activity</Typography>
-                      <Typography>
-                        Employee creation, login disabling, and deletion actions with the
-                        administrator or manager who performed each action.
-                      </Typography>
-                    </Box>
-                    <Box className="employee-table-actions login-history-filters">
-                      <span className="employee-total">
-                        {employeeActivity.length} {employeeActivity.length === 1 ? 'event' : 'events'}
-                      </span>
-                      <TextField
-                        label="From date"
-                        type="date"
-                        size="small"
-                        value={employeeActivityFromDate}
-                        onChange={(event) => {
-                          setEmployeeActivityLoading(true)
-                          setEmployeeActivityFromDate(event.target.value)
-                        }}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                      <TextField
-                        label="To date"
-                        type="date"
-                        size="small"
-                        value={employeeActivityToDate}
-                        onChange={(event) => {
-                          setEmployeeActivityLoading(true)
-                          setEmployeeActivityToDate(event.target.value)
-                        }}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                      <Button
-                        variant="outlined"
-                        onClick={() => {
-                          setEmployeeActivityLoading(true)
-                          setEmployeeActivityFromDate('')
-                          setEmployeeActivityToDate('')
-                        }}
-                        disabled={!employeeActivityFromDate && !employeeActivityToDate}
-                      >
-                        Clear dates
-                      </Button>
-                    </Box>
-                  </Box>
-                  <Box className="employee-table-scroll">
-                    <Table size="small" aria-label="Employee management activity">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Employee ID</TableCell>
-                          <TableCell>Employee name</TableCell>
-                          <TableCell>Activity</TableCell>
-                          <TableCell>Performed by ID</TableCell>
-                          <TableCell>Performed by name</TableCell>
-                          <TableCell>Date</TableCell>
-                          <TableCell>Time</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {employeeActivity.map((event) => (
-                          <TableRow key={event.id} hover>
-                            <TableCell>{event.employee_identifier}</TableCell>
-                            <TableCell>{event.employee_name}</TableCell>
-                            <TableCell>
-                              <span className={`role-chip role-${event.action}`}>
-                                {event.action.charAt(0).toUpperCase() + event.action.slice(1)}
-                              </span>
-                            </TableCell>
-                            <TableCell>{event.performed_by_employee_id || '—'}</TableCell>
-                            <TableCell>{event.performed_by_name}</TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(event.created_at, { dateStyle: 'medium' })}
-                            </TableCell>
-                            <TableCell>
-                              {formatSessionDateTime(event.created_at, { timeStyle: 'medium' })}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                        {!employeeActivityLoading && !employeeActivity.length && (
-                          <TableRow>
-                            <TableCell colSpan={7} align="center" className="table-empty">
-                              No employee activity found for the selected date range.
-                            </TableCell>
-                          </TableRow>
-                        )}
-                        {employeeActivityLoading && (
-                          <TableRow>
-                            <TableCell colSpan={7} align="center" className="table-empty">
-                              Loading employee activity…
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </Box>
-                </Box>
+                <EmployeeActivityPanel
+                  employeeActivity={employeeActivity}
+                  employeeActivityFromDate={employeeActivityFromDate}
+                  employeeActivityToDate={employeeActivityToDate}
+                  employeeActivityLoading={employeeActivityLoading}
+                  setEmployeeActivityFromDate={setEmployeeActivityFromDate}
+                  setEmployeeActivityToDate={setEmployeeActivityToDate}
+                  setEmployeeActivityLoading={setEmployeeActivityLoading}
+                />
               )}
 
               {activeWorkspaceSection === 'leaves' && (() => {
@@ -7205,6 +6776,10 @@ function App() {
                 )
               })()}
 
+              {isAdministrator && activeWorkspaceSection === 'birthdays' && (
+                <EmployeeBirthdaysTable employees={birthdayEmployees} />
+              )}
+
               {canManageEmployeeDirectory
                 && ![
                   'inventory',
@@ -7213,6 +6788,7 @@ function App() {
                   'refunds',
                   'sales-deleted',
                   'leaves',
+                  'birthdays',
                   'login-history',
                   'employee-activity',
                 ].includes(activeWorkspaceSection) && (
@@ -7347,241 +6923,7 @@ function App() {
                       </Box>
                     )}
                     {(!isAccountsDepartment || activeWorkspaceSection !== 'dashboard') && (!isManager && !isTeamLeader ? true : activeWorkspaceSection !== 'dashboard') && (
-                      <Box className="employee-table-card" id="employees-directory">
-                        <Box className="employee-table-heading">
-                          <Box>
-                            <span className="auth-kicker">WORKSPACE ACCOUNTS</span>
-                            <Typography component="h2">{directoryTitle}</Typography>
-                            <Typography>{directoryDescription}</Typography>
-                          </Box>
-                          <Box className="employee-table-actions">
-                            <span className="employee-total">
-                              {directoryEmployees.length} {directoryEmployees.length === 1 ? 'account' : 'accounts'}
-                            </span>
-                            {isAllEmployeesDirectory && (
-                              <>
-                                <TextField
-                                  label="Office location"
-                                  select
-                                  InputLabelProps={{ shrink: true }}
-                                  size="small"
-                                  value={officeLocationFilter}
-                                  onChange={(event) => setOfficeLocationFilter(event.target.value)}
-                                  className="directory-filter"
-                                >
-                                  <MenuItem value="" className="directory-filter-option">
-                                    All locations
-                                  </MenuItem>
-                                  {organizationOptions.office_locations.map((option) => (
-                                    <MenuItem
-                                      key={option.id}
-                                      value={String(option.id)}
-                                      className="directory-filter-option"
-                                    >
-                                      {option.name}
-                                    </MenuItem>
-                                  ))}
-                                </TextField>
-                                <TextField
-                                  label="Department"
-                                  select
-                                  InputLabelProps={{ shrink: true }}
-                                  size="small"
-                                  value={departmentFilter}
-                                  onChange={(event) => setDepartmentFilter(event.target.value)}
-                                  className="directory-filter"
-                                >
-                                  <MenuItem value="" className="directory-filter-option">
-                                    All departments
-                                  </MenuItem>
-                                  {organizationOptions.departments.map((option) => (
-                                    <MenuItem
-                                      key={option.id}
-                                      value={String(option.id)}
-                                      className="directory-filter-option"
-                                    >
-                                      {option.name}
-                                    </MenuItem>
-                                  ))}
-                                </TextField>
-                                {isAdministrator && (
-                                  <>
-                                    <Button
-                                      variant="outlined"
-                                      onClick={() => setOrganizationOptionsOpen(true)}
-                                    >
-                                      Manage dropdowns
-                                    </Button>
-                                    <Button
-                                      variant="contained"
-                                      startIcon={<PersonAddAlt1OutlinedIcon />}
-                                      onClick={openCreateEmployeeDialog}
-                                    >
-                                      Create employee
-                                    </Button>
-                                  </>
-                                )}
-                                {!isAdministrator && canManageAccounts && (
-                                  <Button
-                                    variant="contained"
-                                    startIcon={<PersonAddAlt1OutlinedIcon />}
-                                    onClick={openCreateEmployeeDialog}
-                                  >
-                                    Create employee
-                                  </Button>
-                                )}
-                              </>
-                            )}
-                          </Box>
-                        </Box>
-                        <Box className="employee-table-scroll">
-                          <Table size="small" aria-label="Employee accounts">
-                            <TableHead>
-                              <TableRow>
-                                <TableCell>
-                                  <Box className="directory-index-heading">
-                                    <span>Index</span>
-                                    <IconButton
-                                      size="small"
-                                      aria-label={directoryAscending
-                                        ? 'Show employees from last to first'
-                                        : 'Show employees from first to last'}
-                                      title={directoryAscending
-                                        ? 'Show last to first'
-                                        : 'Show first to last'}
-                                      onClick={() => setDirectoryAscending((ascending) => !ascending)}
-                                    >
-                                      {directoryAscending
-                                        ? <ArrowUpwardRoundedIcon fontSize="small" />
-                                        : <ArrowDownwardRoundedIcon fontSize="small" />}
-                                    </IconButton>
-                                  </Box>
-                                </TableCell>
-                                <TableCell>Employee</TableCell>
-                                <TableCell>Employee ID</TableCell>
-                                <TableCell>Designation</TableCell>
-                                <TableCell>Office location</TableCell>
-                                <TableCell>Department</TableCell>
-                                <TableCell>Role</TableCell>
-                                {isAdministrator && <TableCell>Created by</TableCell>}
-                                {isAdministrator && <TableCell>Created date & time</TableCell>}
-                                <TableCell align="right">Actions</TableCell>
-                              </TableRow>
-                            </TableHead>
-                            <TableBody>
-                              {displayedDirectoryEmployees.map((employee, index) => (
-                                <TableRow key={employee.id} hover>
-                                  <TableCell>{index + 1}</TableCell>
-                                  <TableCell>
-                                    <Box className="table-employee">
-                                      <Avatar
-                                        src={getMediaUrl(employee.profile_picture)}
-                                        className="table-avatar"
-                                      >
-                                        {employee.full_name.charAt(0).toUpperCase()}
-                                      </Avatar>
-                                      <Box>
-                                        <Typography className="table-person-name">{employee.full_name}</Typography>
-                                        <Typography className="table-username">@{employee.username}</Typography>
-                                      </Box>
-                                    </Box>
-                                  </TableCell>
-                                  <TableCell>{employee.employee_id}</TableCell>
-                                  <TableCell>{employee.designation}</TableCell>
-                                  <TableCell>{employee.office_location || '—'}</TableCell>
-                                  <TableCell>{employee.department || '—'}</TableCell>
-                                  <TableCell>
-                                    <span className={`role-chip role-${employee.role}`}>
-                                      {ROLE_LABELS[employee.role] || employee.role}
-                                    </span>
-                                  </TableCell>
-                                  {isAdministrator && (
-                                    <TableCell>{employee.created_by_name || employee.created_by_username || '—'}</TableCell>
-                                  )}
-                                  {isAdministrator && (
-                                    <TableCell sx={{ whiteSpace: 'nowrap', fontSize: '0.8125rem' }}>
-                                      {formatSalesDateTime(employee.created_at)}
-                                    </TableCell>
-                                  )}
-                                  <TableCell align="right">
-                                    <IconButton
-                                      aria-label={`View ${employee.full_name}`}
-                                      title="View employee"
-                                      onClick={() => setEmployeeBeingViewed(employee)}
-                                      size="small"
-                                    >
-                                      <VisibilityOutlinedIcon fontSize="small" />
-                                    </IconButton>
-                                    {activeWorkspaceSection !== 'deleted' && (
-                                      <>
-                                        {isAllEmployeesDirectory && (
-                                          <IconButton
-                                            aria-label={`Reset password for ${employee.full_name}`}
-                                            title="Reset password"
-                                            onClick={() => setEmployeeBeingPasswordReset(employee)}
-                                            size="small"
-                                          >
-                                            <LockResetOutlinedIcon fontSize="small" />
-                                          </IconButton>
-                                        )}
-                                        <span className="login-access-toggle">
-                                          <Switch
-                                            checked={employee.is_active}
-                                            onChange={() => handleToggleEmployeeLogin(employee)}
-                                            disabled={
-                                              loading
-                                              || employee.username === currentEmployee?.username
-                                            }
-                                            size="small"
-                                            inputProps={{
-                                              'aria-label': `${employee.is_active ? 'Disable' : 'Enable'} login for ${employee.full_name}`,
-                                            }}
-                                          />
-                                          <span>{employee.is_active ? 'Enabled' : 'Disabled'}</span>
-                                        </span>
-                                        {isAllEmployeesDirectory && (
-                                          <IconButton
-                                            aria-label={`Edit ${employee.full_name}`}
-                                            onClick={() => handleOpenEditEmployee(employee)}
-                                            size="small"
-                                          >
-                                            <EditOutlinedIcon fontSize="small" />
-                                          </IconButton>
-                                        )}
-                                        <IconButton
-                                          aria-label={`Delete ${employee.full_name}`}
-                                          onClick={() => setEmployeeBeingDeleted(employee)}
-                                          size="small"
-                                          disabled={employee.username === currentEmployee?.username}
-                                        >
-                                          <DeleteOutlineRoundedIcon fontSize="small" />
-                                        </IconButton>
-                                      </>
-                                    )}
-                                    {activeWorkspaceSection === 'deleted' && (
-                                      <Button
-                                        size="small"
-                                        startIcon={<RestoreOutlinedIcon />}
-                                        disabled={loading}
-                                        onClick={() => handleRestoreEmployee(employee)}
-                                      >
-                                        Restore
-                                      </Button>
-                                    )}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                              {!directoryEmployees.length && (
-                                <TableRow>
-                                  <TableCell colSpan={isAdministrator ? 10 : 8} align="center" className="table-empty">
-                                    No {directoryTitle.toLocaleLowerCase()} found.
-                                  </TableCell>
-                                </TableRow>
-                              )}
-                            </TableBody>
-                          </Table>
-                        </Box>
-                      </Box>
+                      <EmployeeDirectoryTable {...employeeDirectoryTableProps} />
                     )}
                   </>
                 )}

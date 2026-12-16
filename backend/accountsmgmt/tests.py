@@ -130,6 +130,24 @@ class SalesEntryApiTests(TestCase):
         self.assertEqual([entry['id'] for entry in self.client.get('/api/sales/').data], [entry_id])
         self.assertEqual(self.client.get('/api/sales/deleted/').data, [])
 
+    def test_permanently_deleting_sales_entry_requires_it_to_be_soft_deleted(self):
+        self.client.force_authenticate(self.sales_user)
+        created = self.client.post('/api/sales/', self.entry_data, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        entry_id = created.data['id']
+
+        active_delete = self.client.delete(f'/api/sales/deleted/{entry_id}/')
+        self.assertEqual(active_delete.status_code, 404)
+        self.assertTrue(SalesEntry.objects.filter(pk=entry_id, deleted_at__isnull=True).exists())
+
+        soft_delete = self.client.delete(f'/api/sales/{entry_id}/')
+        self.assertEqual(soft_delete.status_code, 204)
+        permanent_delete = self.client.delete(f'/api/sales/deleted/{entry_id}/')
+
+        self.assertEqual(permanent_delete.status_code, 204)
+        self.assertFalse(SalesEntry.objects.filter(pk=entry_id).exists())
+        self.assertEqual(self.client.get('/api/sales/deleted/').data, [])
+
     def test_sales_entry_defaults_to_paid_and_rejects_invalid_fields(self):
         self.client.force_authenticate(self.sales_user)
         data = {key: value for key, value in self.entry_data.items() if key != 'payment_status'}
